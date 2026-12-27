@@ -391,15 +391,19 @@ export async function weekRhythm(
     return Math.round(ms / 3_600_000);
   };
 
-  const hours = [...new Set(events.map((e) => hourOf(e.occurredAt, zone)))].sort((a, b) => a - b);
+  const hoursOn = (list: typeof events) => [...new Set(list.map((e) => hourOf(e.occurredAt, zone)))].sort((a, b) => a - b);
+  const hours = hoursOn(events);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
+    .map((day) => ({ day, hours: hoursOn(events.filter((e) => calendarDay(e.occurredAt, zone).getTime() === day.getTime())) }))
+    .filter(({ hours }) => hours.length > 0);
 
   return {
-    weekStart: week,
     totalEvents: events.length,
     disclosedByHim: events.filter((e) => e.state === "DISCLOSED").length,
     lapsed: events.filter((e) => e.state === "LAPSED").length,
     contested: events.filter((e) => e.state === "CONTESTED").length,
     hours,
+    days,
     disclosureStreakDays: await disclosureStreakDays(covenant, zone, new Date(Math.min(Date.now(), end.getTime() - 1))),
     silenceHours: hoursOf("QUIET"),
     unseenHours: hoursOf("NOT_WATCHING"),

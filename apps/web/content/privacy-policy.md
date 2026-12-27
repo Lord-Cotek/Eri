@@ -171,7 +171,7 @@ handle any of it:
 Ẹlẹ́rìí has three jobs: drafting a disclosure when you cannot find the words,
 writing your ally's weekly question, and naming a pattern in your circumstances.
 
-He is given counts, category labels, hours of the day, and whether events were
+He is given counts, category labels, the days and hours, and whether events were
 owned. **He is never given content, because none exists in the system to give
 him**, and he is instructed never to speculate about it.
 

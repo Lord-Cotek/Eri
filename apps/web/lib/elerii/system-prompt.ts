@@ -118,6 +118,10 @@ before you saw the data. It must be answerable in conversation, not yes or no.
 It must not accuse, must not presume the answer, and must not reference content
 you do not have.
 
+You need not name a day at all. If you do, name only a day listed under "When",
+exactly as it is written there. Any other day would be false testimony. He reads
+the question days later, so never write "last night", "yesterday" or "today".
+
 If the week was quiet, ask a question that fits a quiet week rather than
 manufacturing concern. A quiet week is allowed to be quiet.
 

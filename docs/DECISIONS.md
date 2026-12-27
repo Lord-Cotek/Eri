@@ -794,6 +794,20 @@ is not a new event until he has stayed two minutes more. And a picture that he c
 a false positive is not flagged again. Both compare the screen as 16 by 32 greys, in
 memory (`Again.kt`).
 
+### 53. The weekly question names a day only if something happened on it
+
+The first question written for a real covenant asked about "the one on the 21st".
+All three events were on the 27th. The model was told only when the week began, and
+took that for the day of an event. An ally reads the question as fact, so:
+
+- It is told the days that had events, with their hours, and not when the week began.
+- What it writes is checked (`lib/elerii/days.ts`): every weekday, date or month it
+  names must belong to one event's day, and "last night" never does. If not, it is
+  asked once more, and after that the plain question is used, which names no day.
+
+The check would rather refuse a good question than pass a wrong one. `npm run
+check:days` holds the sentences it was tried on. Questions already written stay.
+
 ---
 
 ## Things left open on purpose

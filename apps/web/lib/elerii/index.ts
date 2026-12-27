@@ -25,6 +25,7 @@ import {
 
 import { DRAFTING_MODEL, ROUTINE_MODEL, anthropic, isEleriiConfigured } from "@/lib/anthropic";
 import { clockTime, longDate } from "@/lib/time";
+import { namesOnly } from "./days";
 import { checkForCrisis } from "./safety";
 import { systemPrompt, type EleriiTask } from "./system-prompt";
 
@@ -129,14 +130,14 @@ function fallbackDisclosure(input: DraftDisclosureInput): string {
 /* ------------------------------------------------------------------ */
 
 export type WeekRhythm = {
-  /** The Monday, as a calendar-day label. See lib/time.ts. */
-  weekStart: Date;
   totalEvents: number;
   disclosedByHim: number;
   lapsed: number;
   contested: number;
   /** Hours of day the week's events fell in, local time. */
   hours: number[];
+  /** The days that had events, each with its hours, local time. Calendar-day labels, oldest first. */
+  days: { day: Date; hours: number[] }[];
   /** Consecutive days on which every event was disclosed. Never "days clean". */
   disclosureStreakDays: number;
   silenceHours: number;
@@ -171,16 +172,19 @@ function gapsOf(rhythm: WeekRhythm): string[] {
 
 const UNSEEN = (hours: number) => `For ${hours} hours his device was checking in and could not see the screen.`;
 
+/** "Sunday 27 December at 21:00, 22:00". */
+const dayOf = ({ day, hours }: WeekRhythm["days"][number]) =>
+  `${longDate(day, "UTC")} at ${hours.map((h) => `${String(h).padStart(2, "0")}:00`).join(", ")}`;
+
 export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> {
+  // When the week began is left out on purpose. It was the only date given, so
+  // it was taken for the day of an event. See ./days.ts.
   const prompt = [
-    `Week beginning ${longDate(rhythm.weekStart, "UTC")}.`,
     `Events: ${rhythm.totalEvents}.`,
     `He came forward himself: ${rhythm.disclosedByHim}.`,
     `Window lapsed without a word: ${rhythm.lapsed}.`,
     `He contested as a false positive: ${rhythm.contested}.`,
-    rhythm.hours.length > 0
-      ? `Times of day: ${rhythm.hours.map((h) => `${String(h).padStart(2, "0")}:00`).join(", ")}.`
-      : "No events this week.",
+    rhythm.days.length > 0 ? `When: ${rhythm.days.map(dayOf).join("; ")}.` : "No events this week.",
     `Consecutive days of honest disclosure: ${rhythm.disclosureStreakDays}.`,
     rhythm.silenceHours > 0 ? `His device was silent for ${rhythm.silenceHours} hours.` : null,
     rhythm.unseenHours > 0 ? UNSEEN(rhythm.unseenHours) : null,
@@ -191,8 +195,14 @@ export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> 
     .filter(Boolean)
     .join("\n");
 
-  const text = await ask("weekly-question", ROUTINE_MODEL, prompt);
-  if (text) return { text, generated: true };
+  // Twice at most. A plain question is better than one about a day that was not so.
+  const days = rhythm.days.map(({ day }) => day);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await ask("weekly-question", ROUTINE_MODEL, prompt);
+    if (!text) break;
+    if (namesOnly(text, days)) return { text, generated: true };
+    console.error("[elerii] weekly-question named a day without an event, and was not used");
+  }
 
   return { text: fallbackQuestion(rhythm), generated: false };
 }
