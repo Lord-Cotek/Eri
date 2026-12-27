@@ -60,7 +60,9 @@ const RESOLUTION_HEADLINE: Record<Resolution, (ally: string) => string> = {
  * rhythm last. The intervention belongs before the event, so a nudge sits above
  * a chart of what already happened.
  */
-export default async function SubjectPage() {
+export default async function SubjectPage({ searchParams }: { searchParams: Promise<{ contest?: string | string[] }> }) {
+  // The phone's own "this was a false positive" lands here with the form open.
+  const { contest } = await searchParams;
   const userId = await currentUserId();
   if (!userId) redirect("/signin?callbackUrl=/subject");
 
@@ -173,6 +175,7 @@ export default async function SubjectPage() {
                 clock={clockTime(event.occurredAt, zone)}
                 windowExpiresAt={event.windowExpiresAt.toISOString()}
                 allyName={allyName}
+                contesting={contest === event.id}
               />
             ))}
           </section>
@@ -217,7 +220,9 @@ export default async function SubjectPage() {
             <Notice tone="alert">
               {silences.map((silence) => (
                 <p key={silence.id}>
-                  {silence.device.label} has been quiet since {dayAndTime(silence.startedAt, zone)}.
+                  {silence.kind === "NOT_WATCHING"
+                    ? `${silence.device.label} has not been able to look since ${dayAndTime(silence.startedAt, zone)}. Open Ẹ̀rí on it and let it look again.`
+                    : `${silence.device.label} has been quiet since ${dayAndTime(silence.startedAt, zone)}.`}
                   {silence.allyNotifiedAt ? ` ${allyName} has been told.` : ""}
                 </p>
               ))}

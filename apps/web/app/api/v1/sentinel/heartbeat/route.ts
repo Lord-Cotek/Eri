@@ -38,9 +38,29 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
   });
   if (!auth.ok) return auth.response;
 
+  // The covenant has ended, and this device was retired with it. It is told, and
+  // nothing is written: a last heartbeat must not bring it back.
+  if (!auth.device.covenantActive) {
+    return NextResponse.json({
+      ok: true,
+      graceWindowMinutes: auth.device.graceWindowMinutes,
+      heartbeatIntervalMinutes: HEARTBEAT_INTERVAL_MINUTES,
+      covenantActive: false,
+      openEvents: [],
+    });
+  }
+
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
+    // The first "I cannot look" starts the clock; later ones leave it running.
+    if (envelope.watching === false) {
+      await tx.device.updateMany({
+        where: { id: auth.device.id, notWatchingSince: null },
+        data: { notWatchingSince: now },
+      });
+    }
+
     await tx.device.update({
       where: { id: auth.device.id },
       data: {
@@ -48,22 +68,36 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
         status: "ACTIVE",
         sentinelVersion: envelope.sentinelVersion,
         classifierVersion: envelope.classifierVersion,
+        ...(envelope.watching === true ? { notWatchingSince: null } : {}),
         ...(envelope.osVersion ? { osVersion: envelope.osVersion } : {}),
       },
     });
 
     // A device that has come back closes its own silence. The record of the
-    // gap stays — it happened, and the ally was told about it.
+    // gap stays — it happened, and the ally was told about it. One that is back
+    // but still cannot look has ended the quiet, and not the other thing.
     await tx.silence.updateMany({
-      where: { deviceId: auth.device.id, endedAt: null },
+      where: {
+        deviceId: auth.device.id,
+        endedAt: null,
+        ...(envelope.watching === false ? { kind: "QUIET" as const } : {}),
+      },
       data: { endedAt: now },
     });
+  });
+
+  // Only this device's own, and only back to the man they are waiting for.
+  const open = await prisma.event.findMany({
+    where: { deviceId: auth.device.id, state: "PENDING", windowExpiresAt: { gt: now } },
+    select: { id: true },
+    take: 50,
   });
 
   return NextResponse.json({
     ok: true,
     graceWindowMinutes: auth.device.graceWindowMinutes,
     heartbeatIntervalMinutes: HEARTBEAT_INTERVAL_MINUTES,
-    covenantActive: auth.device.covenantActive,
+    covenantActive: true,
+    openEvents: open.map((event) => event.id),
   });
 });

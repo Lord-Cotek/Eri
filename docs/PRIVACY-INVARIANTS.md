@@ -28,8 +28,11 @@ request. A device physically cannot send a sentence.
 
 ## 2. Events carry only category, timestamp, confidence, classifier version, device id
 
-That is the entire payload. Six fields, and none of them describes what was
-seen.
+That is the entire payload. None of its fields describes what was seen. A device
+may add a random id of its own, so that a retry is not counted as a second event.
+
+A heartbeat says that the device is there, its versions, and whether it has been
+able to look. Never at what.
 
 Categories are deliberately coarse and deliberately few
 (`EXPLICIT_IMAGE`, `EXPLICIT_VIDEO`, `EXPLICIT_TEXT`, `SUGGESTIVE`,
@@ -156,10 +159,15 @@ script therefore strips the `generator` and `datasource` blocks and applies the
 criterion to the models, then extends it to `packages/protocol/src`, since a
 content field would reach the database through the wire schemas just as easily.
 
-## What "on-device" will mean when the sentinels exist
+It also reads the Android app. `Envelope.kt` is the only file there that builds a
+request, and the script holds the list of the words it may use. It stops on a
+word that is not on the list, on a second place that opens a connection, and on
+anything that writes a log line, a file or a picture.
 
-Phase 1 does not build the native sentinels, so nothing in this repository
-performs classification. When it does, the same invariants apply and are
-stricter, not looser: the classifier output must be reduced to a category
+## What "on-device" means
+
+The Android sentinel is the one component that ever holds content. The same
+invariants apply there and are stricter, not looser: the classifier output must be reduced to a category
 *before* it leaves the process that produced it, and the buffer holding the
-frame must not outlive that call.
+frame must not outlive that call. In `Watcher.kt` one small frame exists at a
+time, in memory, and is overwritten as soon as it has a score.

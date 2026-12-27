@@ -78,6 +78,11 @@ enum AntecedentKind {
   OFF_CHARGER_OVERNIGHT
 }
 
+enum SilenceKind {
+  QUIET
+  NOT_WATCHING
+}
+
 enum SilenceSeverity {
   WARNING
   ALERT
@@ -248,6 +253,9 @@ model Device {
 
   registeredAt    DateTime     @default(now())
   lastHeartbeatAt DateTime?
+  /// Since when the device has said it cannot look. Null means it can, or that
+  /// it is a kind of sentinel that never says.
+  notWatchingSince DateTime?
   status          DeviceStatus @default(ACTIVE)
   retiredAt       DateTime?
 
@@ -319,12 +327,17 @@ model Event {
   nonce     String @unique
   signature String
 
+  /// The device's own id for this event, the same on every retry, so one moment
+  /// never opens two windows. Opaque: a random token, never a description.
+  eventKey  String?
+
   device   Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
   covenant Covenant @relation(fields: [covenantId], references: [id], onDelete: Cascade)
 
   allyAcks      AllyAck[]
   notifications Notification[]
 
+  @@unique([deviceId, eventKey])
   @@index([covenantId, state])
   @@index([covenantId, occurredAt])
   @@index([state, windowExpiresAt])
@@ -360,6 +373,8 @@ model Silence {
   deviceId       String
   startedAt      DateTime
   endedAt        DateTime?
+  /// QUIET: it stopped checking in. NOT_WATCHING: it checks in and cannot look.
+  kind           SilenceKind     @default(QUIET)
   severity       SilenceSeverity
   allyNotifiedAt DateTime?
 

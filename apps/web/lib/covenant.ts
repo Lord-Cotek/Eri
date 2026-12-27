@@ -30,7 +30,7 @@ import { siteUrl } from "@/lib/env";
  * against the version he read, and a later revision is never applied to him
  * retroactively.
  */
-export const TERMS_VERSION = "2026-08-01";
+export const TERMS_VERSION = "2026-12-28";
 
 const INVITE_TTL_MS = 7 * 86_400_000;
 const PAIRING_TTL_MS = 15 * 60_000;

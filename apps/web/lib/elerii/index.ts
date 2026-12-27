@@ -140,7 +140,11 @@ export type WeekRhythm = {
   /** Consecutive days on which every event was disclosed. Never "days clean". */
   disclosureStreakDays: number;
   silenceHours: number;
+  /** Hours a device checked in and could not look. Not silence, and not quiet. */
+  unseenHours: number;
 };
+
+const UNSEEN = (hours: number) => `For ${hours} hours his device was checking in and could not see the screen.`;
 
 export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> {
   const prompt = [
@@ -154,6 +158,7 @@ export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> 
       : "No events this week.",
     `Consecutive days of honest disclosure: ${rhythm.disclosureStreakDays}.`,
     rhythm.silenceHours > 0 ? `His device was silent for ${rhythm.silenceHours} hours.` : null,
+    rhythm.unseenHours > 0 ? UNSEEN(rhythm.unseenHours) : null,
     "",
     "Write the one question he should bring this week.",
   ]
@@ -259,9 +264,13 @@ function fallbackPattern(summary: AntecedentSummary): string {
  */
 export function plainWeekSummary(rhythm: WeekRhythm): string {
   if (rhythm.totalEvents === 0) {
-    return rhythm.silenceHours > 0
-      ? `No events this week. His device was silent for ${rhythm.silenceHours} hours.`
-      : "No events this week.";
+    return [
+      "No events this week.",
+      rhythm.silenceHours > 0 ? `His device was silent for ${rhythm.silenceHours} hours.` : null,
+      rhythm.unseenHours > 0 ? UNSEEN(rhythm.unseenHours) : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
 
   const parts: string[] = [
@@ -277,6 +286,7 @@ export function plainWeekSummary(rhythm: WeekRhythm): string {
   if (rhythm.silenceHours > 0) {
     parts.push(`His device was silent for ${rhythm.silenceHours} hours.`);
   }
+  if (rhythm.unseenHours > 0) parts.push(UNSEEN(rhythm.unseenHours));
   return parts.join(" ");
 }
 

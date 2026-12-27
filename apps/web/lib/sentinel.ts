@@ -212,10 +212,6 @@ export async function authenticateDevice(input: {
     return { ok: false, response: protocolError("REPLAY", "That nonce has already been used.") };
   }
 
-  if (device.status === "RETIRED") {
-    return { ok: false, response: protocolError("DEVICE_RETIRED", "This device has been retired.") };
-  }
-
   // The covenant this device was bound to at registration — looked up by id,
   // never re-derived from `subjectId`. A man who ends one covenant and starts
   // another must not have his old device adopted by the new one; its events
@@ -232,6 +228,12 @@ export async function authenticateDevice(input: {
   const covenantActive = covenant.status === "ACTIVE";
   if (!covenantActive && !input.allowInactiveCovenant) {
     return { ok: false, response: protocolError("COVENANT_INACTIVE", "This covenant has ended.") };
+  }
+
+  // After the covenant, not before it. Ending a covenant retires its devices,
+  // and a phone told only "retired" would say that he had retired it himself.
+  if (covenantActive && device.status === "RETIRED") {
+    return { ok: false, response: protocolError("DEVICE_RETIRED", "This device has been retired.") };
   }
 
   return {

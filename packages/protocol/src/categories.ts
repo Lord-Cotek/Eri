@@ -73,6 +73,13 @@ export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 export const COVENANT_STATUSES = ["PENDING", "ACTIVE", "REVOKED", "DECLINED"] as const;
 export type CovenantStatus = (typeof COVENANT_STATUSES)[number];
 
+/**
+ * The two ways a device can be of no use. QUIET: it stopped checking in.
+ * NOT_WATCHING: it checks in, and says it has not been able to look.
+ */
+export const SILENCE_KINDS = ["QUIET", "NOT_WATCHING"] as const;
+export type SilenceKind = (typeof SILENCE_KINDS)[number];
+
 export const SILENCE_SEVERITIES = ["WARNING", "ALERT"] as const;
 export type SilenceSeverity = (typeof SILENCE_SEVERITIES)[number];
 
@@ -125,6 +132,10 @@ export function silenceThresholdsFor(platform: DevicePlatform): SilenceThreshold
  * see what a man reached by a route the filter does not cover, and it will
  * never report it.
  *
+ * Android reads pixels, on the phone, a moment at a time, and only while he has
+ * allowed it. A picture that is up between two looks is missed, and so is
+ * anything an app hides from capture.
+ *
  * This is on the wire rather than in the web app's copy because it changes what
  * a quiet timeline *means*, and an ally reading one must be told which kind of
  * quiet he is looking at.
@@ -139,7 +150,12 @@ export type PlatformCapability = {
 };
 
 export const PLATFORM_CAPABILITIES: Record<DevicePlatform, PlatformCapability> = {
-  ANDROID: { emits: EVENT_CATEGORIES, partialCoverage: false, caveat: null },
+  ANDROID: {
+    emits: ["EXPLICIT_IMAGE"],
+    partialCoverage: true,
+    caveat:
+      "On Android, Ẹ̀rí looks at the screen every few seconds, while the phone is in use and he has allowed it. It judges pictures, not words, and it can miss some. Apps that hide their screen, private browser tabs among them, are hidden from it too. A quiet Android timeline is not evidence that a week went well.",
+  },
   SIMULATOR: { emits: EVENT_CATEGORIES, partialCoverage: false, caveat: null },
   MACOS: { emits: EVENT_CATEGORIES, partialCoverage: false, caveat: null },
   WINDOWS: { emits: EVENT_CATEGORIES, partialCoverage: false, caveat: null },

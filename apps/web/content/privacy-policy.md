@@ -89,6 +89,8 @@ check that runs against both is part of the build.
   phone and can never manufacture one.
 - **When it last checked in.** Every fifteen minutes, so its absence is
   reportable.
+- **Whether it has been able to look.** Android asks you to allow it again after
+  a restart or a lock. If you have not, the phone says so, and nothing more.
 
 ### When something is detected
 
@@ -104,7 +106,9 @@ This is the whole of it:
 - **The note you wrote**, if you wrote one. Up to 500 characters, in your own
   words, sent because you chose to send it.
 
-The classifier runs on your device and the frame it examined is discarded
+On Android the frame is a picture of your screen, taken every few seconds while
+the phone is in use and you have allowed it. It can hold anything that was on
+the screen. The classifier runs on your device and the frame it examined is discarded
 immediately. It is never written to storage and never sent anywhere.
 
 ### Circumstances

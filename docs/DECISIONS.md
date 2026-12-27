@@ -636,11 +636,56 @@ pixels wide. What it changed, and the rule behind each:
 - **A form keeps what he typed.** React empties a form when its action finishes,
   even when it came back with a complaint. `lib/forms.ts` submits without that.
 - **A covenant that ended says so**, and who ended it, instead of "not yet".
-- **The Devices page says the phone apps are not out.** It used to show a
-  terminal command to everybody. Take the sentence out when the first app ships.
+- **The Devices page says what there is to install.** It used to show a terminal
+  command to everybody. Change the sentence when an app reaches a store.
 - **Not found and failure have pages of their own.**
 - **The tone marks in the app's name sit over the letter.** Plex Mono cannot
   place them, so four characters come from JetBrains Mono (OFL, in `app/fonts`).
+
+## The first Android app — December 2026
+
+### 43. It looks at the screen, through Android's own capture
+
+Reading the screen through an accessibility service would survive a lock and a
+restart. It is also what spyware does, Play forbids it for this, and it can read
+words. Screen capture asks him in plain words, shows its own mark, and gives
+pixels only. The price is that Android takes it back, on newer versions at every
+lock, and he has to allow it again. We chose the price.
+
+### 44. A phone that cannot look says so
+
+Because of § 43, a phone can check in all week and have seen nothing. The
+heartbeat carries `watching`, and after six hours the ally is told, in words that
+do not accuse: he may not have got to it, or he may have chosen not to. The phone
+says it only after three minutes of use without sight, added up, so that a glance
+at the time is not reported.
+
+### 45. Two models that must agree
+
+One small public model raised about ten times the false alarms of the two
+together. A man who is wrongly flagged in front of his ally stops trusting it, so
+the app would rather miss than accuse: the average of both must reach 0.6, twice
+within twelve seconds. What it misses has not been measured, because that would
+take explicit pictures. The figures are in `apps/android-sentinel/README.md`.
+
+### 46. He answers on the website
+
+The prompt on the phone opens `/subject`. The window lives on the server, so there
+is one clock, one set of words and one place where an answer is given. The phone
+holds no account and cannot answer for him. `/subject?contest=<id>` opens the
+false-positive form.
+
+### 47. One event, however often it is sent
+
+`eventKey` is made once on the phone and repeated on each retry. The server
+answers with the first event.
+
+### 48. Hand-built, without Google's tools
+
+`apps/android-sentinel/build.sh` uses Ubuntu's packages and Maven Central, because
+Google's download site could not be reached from the machine it was built on. Play
+wants a bundle, which needs Android Studio or its command-line tools. The sources
+are ordinary Kotlin and open there.
 
 ## Things left open on purpose
 

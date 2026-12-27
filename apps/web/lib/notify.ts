@@ -153,6 +153,16 @@ export const COPY = {
     ].join("\n");
   },
 
+  /** To the ALLY, when a device checks in but has not been able to look. */
+  notWatchingAlert(deviceLabel: string, sinceMs: number): string {
+    return [
+      `${deviceLabel} is checking in, but Ẹ̀rí has not been able to see its screen for ${humanDuration(sinceMs)}.`,
+      "",
+      "Android makes him allow it again after a restart, and on newer phones after every lock. He may not have got to it, or he may have chosen not to.",
+      "Ẹ̀rí cannot tell which. It can only tell you that it cannot see.",
+    ].join("\n");
+  },
+
   /**
    * Usually the first thing an ally ever reads about Ẹ̀rí, and often from
    * someone who has never heard of it. It has to say what he is being asked

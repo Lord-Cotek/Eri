@@ -14,7 +14,7 @@ import "server-only";
 
 import type { EventState } from "@eri/protocol";
 import { DISCLOSURE_NOTE_MAX_LENGTH, applyAction, windowExpiryFrom } from "@eri/protocol";
-import type { EventCategory } from "@prisma/client";
+import { Prisma, type EventCategory } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { COPY, deliver, notify, recordResolutionForAlly } from "@/lib/notify";
@@ -31,6 +31,7 @@ export type RecordEventInput = {
   graceWindowMinutes: number;
   nonce: string;
   signature: string;
+  eventKey?: string;
 };
 
 /**
@@ -39,12 +40,19 @@ export type RecordEventInput = {
  * The window runs from `receivedAt`, not `occurredAt`. A device that was
  * offline for six hours must not hand its owner an already-expired window — he
  * would be reported for failing to answer a question nobody had asked him yet.
+ *
+ * An event the device has already told us about returns the first answer: the
+ * same id and the same window, and he is not asked twice.
  */
 export async function recordEvent(input: RecordEventInput): Promise<{ id: string; windowExpiresAt: Date }> {
   const receivedAt = new Date();
   const windowExpiresAt = windowExpiryFrom(receivedAt, input.graceWindowMinutes);
 
-  const event = await prisma.event.create({
+  const known = input.eventKey ? await eventByKey(input.deviceId, input.eventKey) : null;
+  if (known) return known;
+
+  const event = await prisma.event
+    .create({
     data: {
       deviceId: input.deviceId,
       covenantId: input.covenantId,
@@ -57,8 +65,19 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
       windowExpiresAt,
       nonce: input.nonce,
       signature: input.signature,
+      eventKey: input.eventKey ?? null,
     },
-  });
+  })
+    .catch(async (error: unknown) => {
+      // Two copies arrived together, and the other one was first.
+      const other =
+        input.eventKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+          ? await eventByKey(input.deviceId, input.eventKey)
+          : null;
+      if (!other) throw error;
+      return { ...other, known: true as const };
+    });
+  if ("known" in event) return { id: event.id, windowExpiresAt: event.windowExpiresAt };
 
   const subject = await prisma.user.findUnique({ where: { id: input.subjectId }, select: { timeZone: true } });
 
@@ -73,6 +92,13 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
   });
 
   return { id: event.id, windowExpiresAt };
+}
+
+function eventByKey(deviceId: string, eventKey: string) {
+  return prisma.event.findUnique({
+    where: { deviceId_eventKey: { deviceId, eventKey } },
+    select: { id: true, windowExpiresAt: true },
+  });
 }
 
 export type ResolveOutcome =

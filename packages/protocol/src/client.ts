@@ -133,7 +133,13 @@ export class SentinelClient {
    * Note what is *not* a parameter: no image, no URL, no app, no text. The
    * classifier ran on-device and the only thing that survives it is a label.
    */
-  async event(input: { category: EventCategory; confidence: number; occurredAt: Date }): Promise<EventResponse> {
+  async event(input: {
+    category: EventCategory;
+    confidence: number;
+    occurredAt: Date;
+    /** The same on every retry of one event, so it is counted once. */
+    eventKey?: string;
+  }): Promise<EventResponse> {
     return this.post(
       "/api/v1/sentinel/event",
       {
@@ -144,12 +150,13 @@ export class SentinelClient {
         category: input.category,
         confidence: input.confidence,
         classifierVersion: this.opts.classifierVersion,
+        ...(input.eventKey ? { eventKey: input.eventKey } : {}),
       },
       eventResponse,
     );
   }
 
-  async heartbeat(): Promise<HeartbeatResponse> {
+  async heartbeat(input: { watching?: boolean } = {}): Promise<HeartbeatResponse> {
     return this.post(
       "/api/v1/sentinel/heartbeat",
       {
@@ -158,6 +165,7 @@ export class SentinelClient {
         deviceId: this.requireDeviceId(),
         sentinelVersion: this.opts.sentinelVersion,
         classifierVersion: this.opts.classifierVersion,
+        ...(input.watching === undefined ? {} : { watching: input.watching }),
       },
       heartbeatResponse,
     );

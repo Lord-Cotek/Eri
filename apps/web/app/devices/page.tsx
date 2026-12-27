@@ -32,6 +32,8 @@ function heartbeatState(
   return { label: "Reporting", tone: "steel" };
 }
 
+const alertAfterHours = (platform: DevicePlatform) => silenceThresholdsFor(platform).alertAfterMinutes / 60;
+
 export default async function DevicesPage() {
   const userId = await currentUserId();
   if (!userId) redirect("/signin?callbackUrl=/devices");
@@ -55,7 +57,7 @@ export default async function DevicesPage() {
           </p>
           <p className="mt-4 text-sm text-muted">
             Ẹ̀rí cannot stop you uninstalling a sentinel and does not pretend to. It can only report that a
-            device went quiet.
+            device went quiet, or that it is there and cannot look.
           </p>
         </section>
 
@@ -64,14 +66,16 @@ export default async function DevicesPage() {
             <Card className="p-8">
               <p className="text-sm text-muted">
                 {covenant?.status === "ACTIVE"
-                  ? "No devices yet. The Android and iPhone apps are still being built. Until one is out, there is nothing to pair and nothing can be reported."
+                  ? "No devices yet. The Android app is being tested and is not in Google Play, so it is installed by hand. When it is on your phone, make a code below and type it in there. The iPhone app is still being built."
                   : "Devices can be registered once your ally has signed."}
               </p>
             </Card>
           ) : (
             <ul className="divide-y divide-border border border-border">
               {devices.map((device) => {
-                const state = heartbeatState(device.platform, device.lastHeartbeatAt, device.registeredAt);
+                const heartbeat = heartbeatState(device.platform, device.lastHeartbeatAt, device.registeredAt);
+                const blind = device.notWatchingSince !== null && heartbeat.label === "Reporting";
+                const state = blind ? { label: "Cannot see", tone: "amber" as const } : heartbeat;
                 const capability = PLATFORM_CAPABILITIES[device.platform];
                 const since = Date.now() - (device.lastHeartbeatAt ?? device.registeredAt).getTime();
                 return (
@@ -100,11 +104,21 @@ export default async function DevicesPage() {
                         : `Registered ${dayAndTime(device.registeredAt, zone)}. It has never reported.`}
                     </p>
 
-                    {device.silences[0] && (
-                      <p className="mt-3 border-l-2 border-alert/40 pl-4 text-xs text-alert">
-                        Silent since {dayAndTime(device.silences[0].startedAt, zone)} ({device.silences[0].severity.toLowerCase()}).
+                    {blind && device.notWatchingSince && (
+                      <p className="mt-3 border-l-2 border-amber/40 pl-4 text-xs text-amber">
+                        It has not been able to look since {dayAndTime(device.notWatchingSince, zone)}. Open Ẹ̀rí on
+                        this phone and let it look again. After {alertAfterHours(device.platform)} hours, {allyName} is told.
                       </p>
                     )}
+
+                    {device.silences
+                      .filter((silence) => silence.kind === "QUIET")
+                      .slice(0, 1)
+                      .map((silence) => (
+                        <p key={silence.id} className="mt-3 border-l-2 border-alert/40 pl-4 text-xs text-alert">
+                          Silent since {dayAndTime(silence.startedAt, zone)} ({silence.severity.toLowerCase()}).
+                        </p>
+                      ))}
 
                     <div className="mt-4">
                       <RetireDeviceButton deviceId={device.id} allyName={allyName} />

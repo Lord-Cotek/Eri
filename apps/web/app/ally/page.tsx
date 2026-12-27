@@ -139,14 +139,19 @@ export default async function AllyPage(props: { searchParams: Promise<{ with?: s
         {/* ── Silence ──────────────────────────────────────────────── */}
         {silences.filter((s) => s.severity === "ALERT").length > 0 && (
           <section>
-            <Eyebrow>A device went quiet</Eyebrow>
+            <Eyebrow>
+              {silences.some((s) => s.severity === "ALERT" && s.kind === "QUIET")
+                ? "A device went quiet"
+                : "A device cannot see"}
+            </Eyebrow>
             <div className="mt-4 space-y-3">
               {silences
                 .filter((s) => s.severity === "ALERT")
                 .map((silence) => (
                   <Notice key={silence.id} tone="alert">
-                    {silence.device.label} has not reported since {dayAndTime(silence.startedAt, zone)}. That may be a
-                    flat battery, a lost phone, or the app being gone. Ẹ̀rí cannot tell which.
+                    {silence.kind === "NOT_WATCHING"
+                      ? `${silence.device.label} is checking in, but Ẹ̀rí has not been able to see its screen since ${dayAndTime(silence.startedAt, zone)}. Android makes him allow it again after a restart or a lock. He may not have got to it, or he may have chosen not to. Ẹ̀rí cannot tell which.`
+                      : `${silence.device.label} has not reported since ${dayAndTime(silence.startedAt, zone)}. That may be a flat battery, a lost phone, or the app being gone. Ẹ̀rí cannot tell which.`}
                   </Notice>
                 ))}
             </div>

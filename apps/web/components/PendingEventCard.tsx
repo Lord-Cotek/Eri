@@ -28,6 +28,8 @@ type Props = {
   clock: string;
   windowExpiresAt: string;
   allyName: string;
+  /** Open with the false-positive form showing, for a man who came for that. */
+  contesting?: boolean;
 };
 
 function useCountdown(expiresAt: string): { text: string; expired: boolean } {
@@ -78,12 +80,12 @@ function SubmitButton({
   );
 }
 
-export function PendingEventCard({ eventId, category, clock, windowExpiresAt, allyName }: Props) {
+export function PendingEventCard({ eventId, category, clock, windowExpiresAt, allyName, contesting = false }: Props) {
   const { text, expired } = useCountdown(windowExpiresAt);
   const [note, setNote] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
-  const [showContest, setShowContest] = useState(false);
+  const [showContest, setShowContest] = useState(contesting);
 
   const [contestNote, setContestNote] = useState("");
   /** What to show when his words read as a crisis, and which form they came from. */

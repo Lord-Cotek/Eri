@@ -26,18 +26,27 @@ Checked against the code on 27 December 2026. This is the short account;
   submitted.
 - **Legal review** of the covenant terms and the privacy policy, and the
   registered company name in the policy.
-- **The covenant terms describe the web app, not the phone apps.** They say Ẹ̀rí
-  "does not block anything" and "does not take screenshots". The iPhone plan
-  blocks, and the Android plan reads the screen in memory. The terms must be
-  rewritten, and `TERMS_VERSION` bumped, before either app is offered.
-- **An event sent twice is recorded twice.** If a phone loses the reply and
-  resends under a new nonce, the man gets two windows for one event. Settle it
-  with the first phone app, since it needs a rule both sides follow.
+- **The terms version 2026-12-28 has not been signed by anybody.** It says what
+  the Android app does with the screen. A covenant signed before it stays on the
+  old wording, which says no screenshots are taken, so the two men in it should
+  read the new one, or end it and sign again, before the app is used in it. An
+  iPhone app that blocks would need another revision.
 
-## Not started — Android and iPhone
+## Built — the first Android app
 
-`apps/android-sentinel` and `apps/ios-sentinel` hold a README each. Nothing real
-can be detected until one of them exists.
+`apps/android-sentinel`, version 0.1.0. Installed by hand, not on Google Play. It
+pairs, checks in, looks at the screen, asks him first, and says when it cannot
+look. Its README says how it was tested and what only a real phone can show.
+
+- **The server side is on the same branch and not live.** One additive migration,
+  `20261227120000_android_watching`. The app works against the live site without
+  it, except that the site cannot tell "checking in, cannot see" from a good week.
+- **Not done:** Google Play, in-app account deletion, a longer trial on a phone
+  he really uses, and any measurement of what it misses.
+
+## Not started — iPhone
+
+`apps/ios-sentinel` holds a README.
 
 ## What changed in the store rules
 
@@ -89,7 +98,10 @@ Also current:
 
 - New apps must target Android 16 (API 36).
 - Screen capture needs a declared foreground service type and a video of a user
-  starting it, and Android asks for permission again each session.
+  starting it. Android asks again each session, and since a 2025 update of
+  Android 15 every
+  [lock of the phone](https://developer.android.com/media/grow/media-projection)
+  ends the session.
 - The Play data safety form must declare what the web app collects: email, name,
   events and notes. `docs/PHASE-2-PREREQUISITES.md` used to say to declare that
   nothing leaves the device, which is not true.

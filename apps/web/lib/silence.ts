@@ -8,6 +8,11 @@
  * Two thresholds: 60 minutes is a WARNING and stays between the man and his own
  * devices page; 6 hours is an ALERT and the ally is told. The gap between them
  * is deliberate — a flat battery should not summon anybody.
+ *
+ * The same two thresholds apply to a device that checks in on time and says it
+ * has not been able to look. Android asks a man to allow screen capture again
+ * after a restart or a lock, and a phone where he never did would otherwise
+ * look exactly like a good week.
  */
 
 import "server-only";
@@ -30,7 +35,8 @@ export async function sweepSilences(now = new Date()): Promise<SilenceSweepResul
       covenantId: true,
       lastHeartbeatAt: true,
       registeredAt: true,
-      silences: { where: { endedAt: null }, orderBy: { startedAt: "desc" }, take: 1 },
+      notWatchingSince: true,
+      silences: { where: { endedAt: null }, orderBy: { startedAt: "desc" } },
     },
   });
 
@@ -49,14 +55,17 @@ export async function sweepSilences(now = new Date()): Promise<SilenceSweepResul
     // A device that has never spoken is timed from registration, so a sentinel
     // that was installed and never ran is not invisible.
     const lastSeen = device.lastHeartbeatAt ?? device.registeredAt;
-    if (lastSeen > warningCutoff) continue;
+    // Not checking in says more than not looking, so it is what gets reported.
+    const kind = lastSeen <= warningCutoff ? ("QUIET" as const) : ("NOT_WATCHING" as const);
+    const since = kind === "QUIET" ? lastSeen : device.notWatchingSince;
+    if (!since || since > warningCutoff) continue;
 
-    const severity = lastSeen <= alertCutoff ? "ALERT" : "WARNING";
-    const open = device.silences[0];
+    const severity = since <= alertCutoff ? "ALERT" : "WARNING";
+    const open = device.silences.find((silence) => silence.kind === kind);
 
     if (!open) {
-      await prisma.silence.create({ data: { deviceId: device.id, startedAt: lastSeen, severity } });
-      await prisma.device.update({ where: { id: device.id }, data: { status: "SILENT" } });
+      await prisma.silence.create({ data: { deviceId: device.id, startedAt: since, kind, severity } });
+      if (kind === "QUIET") await prisma.device.update({ where: { id: device.id }, data: { status: "SILENT" } });
       result.opened += 1;
     } else if (open.severity === "WARNING" && severity === "ALERT") {
       await prisma.silence.update({ where: { id: open.id }, data: { severity: "ALERT" } });
@@ -67,7 +76,7 @@ export async function sweepSilences(now = new Date()): Promise<SilenceSweepResul
 
     // Re-read so an escalation in this same pass is included.
     const silence = await prisma.silence.findFirst({
-      where: { deviceId: device.id, endedAt: null, severity: "ALERT" },
+      where: { deviceId: device.id, endedAt: null, severity: "ALERT", kind },
       orderBy: { startedAt: "desc" },
     });
     if (!silence || silence.allyNotifiedAt) continue;
@@ -93,9 +102,12 @@ export async function sweepSilences(now = new Date()): Promise<SilenceSweepResul
       const delivery = await recordNotification(tx, {
         userId: allyId,
         kind: "SILENCE_ALERT",
-        body: COPY.silenceAlert(device.label, now.getTime() - lastSeen.getTime()),
+        body: (kind === "QUIET" ? COPY.silenceAlert : COPY.notWatchingAlert)(
+          device.label,
+          now.getTime() - since.getTime(),
+        ),
         covenantId: covenant.id,
-        subject: "Ẹ̀rí — a device has gone quiet",
+        subject: kind === "QUIET" ? "Ẹ̀rí — a device has gone quiet" : "Ẹ̀rí — a device cannot see",
       });
       return { claimed: true as const, delivery };
     });

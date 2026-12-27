@@ -122,6 +122,15 @@ export const eventRequest = z.object({
   category: eventCategory,
   confidence,
   classifierVersion: semver,
+  /**
+   * An opaque id the device makes once per event and repeats on every retry.
+   *
+   * A phone that loses its signal between sending and hearing back cannot know
+   * whether the event landed. With this, sending it again returns the first
+   * answer instead of opening a second window for the same moment. Optional,
+   * so a sentinel built before this field keeps reporting.
+   */
+  eventKey: z.string().min(16).max(64).optional(),
 });
 export type EventRequest = z.infer<typeof eventRequest>;
 
@@ -143,6 +152,15 @@ export const heartbeatRequest = z.object({
   classifierVersion: semver,
   /** Sent on every heartbeat, so an OS upgrade shows without re-pairing. */
   osVersion: semver.optional(),
+  /**
+   * False when the phone has been in use and the sentinel could not look.
+   *
+   * Android makes a man allow screen capture again after every restart, and on
+   * newer versions after every lock. A phone that checks in on time and sees
+   * nothing would otherwise read as a quiet week. It says only whether it can
+   * look, never at what. Absent means the sentinel cannot tell.
+   */
+  watching: z.boolean().optional(),
 });
 export type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
 
@@ -153,6 +171,11 @@ export const heartbeatResponse = z.object({
   heartbeatIntervalMinutes: z.number().int(),
   /** If the covenant ended, the sentinel should stop and uninstall itself. */
   covenantActive: z.boolean(),
+  /**
+   * The ids of this device's own events that are still waiting for its owner.
+   * He answers on the web, so this is how the phone learns to stop asking.
+   */
+  openEvents: z.array(z.string()).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

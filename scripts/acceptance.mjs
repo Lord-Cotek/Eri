@@ -127,7 +127,7 @@ async function main() {
   covenant = await prisma.covenant.findUnique({ where: { id: covenant.id } });
   check("ally signed", Boolean(covenant.allySignedAt));
   check("covenant is ACTIVE", covenant.status === "ACTIVE");
-  check("both signed the same terms version", covenant.termsVersion === "2026-08-01");
+  check("both signed the same terms version", covenant.termsVersion === "2026-12-28");
 
   /* ── Register a device through the real protocol ────────────────── */
   heading("Device registration (pairing code → eri-sim register)");
@@ -265,6 +265,65 @@ async function main() {
   await allyPage.goto("/ally");
   check("ally page reports the quiet device", (await allyPage.content()).includes("has not reported since"));
 
+  /* ── 5b. Checking in, and unable to look ────────────────────────── */
+  heading("5b · A phone that checks in and cannot look is not mistaken for a quiet one");
+
+  sim(["heartbeat", "--cannot-see"]);
+  check(
+    "a heartbeat closes the quiet",
+    (await prisma.silence.count({ where: { deviceId: device.id, endedAt: null, kind: "QUIET" } })) === 0,
+  );
+  const blindSince = (await prisma.device.findUnique({ where: { id: device.id } })).notWatchingSince;
+  check("the server noted when it could not look", Boolean(blindSince));
+  sim(["heartbeat", "--cannot-see"]);
+  check(
+    "a second one does not restart the clock",
+    (await prisma.device.findUnique({ where: { id: device.id } })).notWatchingSince.getTime() === blindSince.getTime(),
+  );
+  await subjectPage.goto("/devices");
+  check("his devices page says it cannot see", (await subjectPage.content()).includes("It has not been able to look since"));
+  check("nobody else is told yet", (await sweep()).silence.allyNotified === 0);
+
+  await prisma.device.update({
+    where: { id: device.id },
+    data: { notWatchingSince: new Date(Date.now() - 7 * 3_600_000) },
+  });
+  const blindSweep = await sweep();
+  check("after six hours the ally is told, once", blindSweep.silence.allyNotified === 1 && (await sweep()).silence.allyNotified === 0);
+  await allyPage.goto("/ally");
+  const allyBlind = await allyPage.innerText("body");
+  check("in words that say it is there and cannot see", allyBlind.includes("is checking in, but Ẹ̀rí has not been able to see its screen"));
+  check("and not that it has gone", !allyBlind.includes("has not reported since"));
+
+  sim(["heartbeat", "--can-see"]);
+  check(
+    "it closes when the phone can look again",
+    (await prisma.silence.count({ where: { deviceId: device.id, endedAt: null } })) === 0,
+  );
+
+  /* ── 5c. A retry is one event ───────────────────────────────────── */
+  heading("5c · An event sent twice opens one window");
+
+  const eventKey = randomUUID();
+  const eventsBefore = await prisma.event.count({ where: { covenantId: covenant.id } });
+  sim(["fire", "--category", "EXPLICIT_IMAGE", "--at", "03:10", "--key", eventKey]);
+  sim(["fire", "--category", "EXPLICIT_IMAGE", "--at", "03:10", "--key", eventKey]);
+  const twice = await prisma.event.findMany({ where: { deviceId: device.id, eventKey } });
+  check("one event is stored", twice.length === 1 && (await prisma.event.count({ where: { covenantId: covenant.id } })) === eventsBefore + 1);
+  check(
+    "he is asked once",
+    (await prisma.notification.count({ where: { eventId: twice[0].id, kind: "EVENT_PENDING" } })) === 1,
+  );
+
+  await subjectPage.goto(`/subject?contest=${twice[0].id}`);
+  check("the phone's false-positive link opens that form", await subjectPage.isVisible("text=Contesting does not remove this."));
+  await subjectPage.click('button:has-text("Mark as contested")');
+  await subjectPage.waitForSelector("text=has been told you say this was a false positive");
+  check(
+    "and it is reported as contested",
+    (await prisma.event.findUnique({ where: { id: twice[0].id } })).state === "CONTESTED",
+  );
+
   /* ── 7. A weekly digest with an Ẹlẹ́rìí question ─────────────────── */
   heading("7 · A weekly digest generates with an Ẹlẹ́rìí question");
 
@@ -351,7 +410,7 @@ async function main() {
   const settledDigest = await prisma.digest.findFirst({ where: { covenantId: covenant.id } });
   check(
     "the digest counts the now-resolved event",
-    /3 events/.test(settledDigest?.summaryText ?? ""),
+    /4 events/.test(settledDigest?.summaryText ?? ""),
     settledDigest?.summaryText,
   );
 
@@ -410,8 +469,13 @@ async function main() {
   const afterRevoke = simExpectingFailure(["fire", "--category", "EXPLICIT_IMAGE"]);
   check(
     "the sentinel can no longer report into the ended covenant",
-    afterRevoke !== null && /DEVICE_RETIRED|COVENANT_INACTIVE/.test(afterRevoke),
+    afterRevoke !== null && /COVENANT_INACTIVE/.test(afterRevoke),
     afterRevoke?.trim().split("\n").pop(),
+  );
+  check("a last heartbeat learns that it ended", sim(["heartbeat"]).includes("covenant ended"));
+  check(
+    "and does not bring the device back",
+    (await prisma.device.findUnique({ where: { id: device.id } })).status === "RETIRED",
   );
 
   /* ── Protocol hardening ─────────────────────────────────────────── */

@@ -131,7 +131,7 @@ async function cmdFire(flags: Record<string, string | true>): Promise<void> {
   const occurredAt = at ? parseWallClock(at) : new Date();
   const confidence = num(flags, "confidence") ?? 0.82;
 
-  const response = await clientFor(device).event({ category, confidence, occurredAt });
+  const response = await clientFor(device).event({ category, confidence, occurredAt, eventKey: str(flags, "key") });
 
   say(`Fired ${bold(category)} at ${occurredAt.toISOString()}`);
   say(`Event ${response.eventId} is PENDING until ${response.windowExpiresAt}`);
@@ -162,7 +162,9 @@ async function cmdAntecedent(flags: Record<string, string | true>): Promise<void
 async function cmdHeartbeat(flags: Record<string, string | true>): Promise<void> {
   const name = str(flags, "device") ?? DEFAULT_DEVICE;
   const device = loadDevice(name);
-  const response = await clientFor(device).heartbeat();
+  // --cannot-see is a phone that is there and has not been allowed to look.
+  const watching = bool(flags, "cannot-see") ? false : bool(flags, "can-see") ? true : undefined;
+  const response = await clientFor(device).heartbeat({ watching });
   patchDevice(name, {
     graceWindowMinutes: response.graceWindowMinutes,
     heartbeatIntervalMinutes: response.heartbeatIntervalMinutes,
@@ -328,7 +330,7 @@ const HELP = `
   eri-sim run --profile realistic [--speed 60] [--device NAME]
   eri-sim fire --category EXPLICIT_IMAGE [--at 01:14] [--confidence 0.82]
   eri-sim antecedent --kind LATE_HOUR [--at 01:14]
-  eri-sim heartbeat
+  eri-sim heartbeat [--cannot-see | --can-see]
   eri-sim go-dark --for 8h
   eri-sim come-back
   eri-sim status

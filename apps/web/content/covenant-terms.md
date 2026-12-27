@@ -9,7 +9,7 @@
      never applied retroactively.
 -->
 
-**Version 2026-08-01**
+**Version 2026-12-28**
 
 # The covenant
 
@@ -41,8 +41,8 @@ yourself. Your ally will be told immediately when you do.
 You are agreeing to be told things. That is most of it, and it is more than it
 sounds.
 
-You will be told when an event was disclosed, when a window lapsed, and when a
-device stops reporting. You will get one question a week to bring him. You will
+You will be told when an event was disclosed, when a window lapsed, when a
+device stops reporting, and when one is reporting but cannot see. You will get one question a week to bring him. You will
 never be shown what he saw, because nobody has it — not us, not the server, and
 not you.
 
@@ -56,6 +56,11 @@ choices. You are a man who agreed to know, and to stay.
 
 - A program on the subject's devices classifies content **on the device**. The
   image, the page, the video, the text — none of it is ever sent anywhere.
+- On Android it does this by looking at the screen. While the phone is in use
+  and he has allowed it, it takes a picture of the screen every few seconds,
+  judges it on the phone, and throws it away at once. The picture may hold
+  anything that was on the screen at that moment, his messages included. It is
+  never saved, and it never leaves the phone.
 - When it flags something, it sends a coarse category, the time, a confidence
   number and a classifier version. That is the whole message.
 - The subject is notified. The ally is not, and will not be, until the window
@@ -63,10 +68,16 @@ choices. You are a man who agreed to know, and to stay.
 - If the subject discloses, the ally is told he came forward himself.
 - If the window lapses, the ally is told an event was not disclosed.
 - If the subject's device stops reporting, the ally is told it went quiet.
+- If the device is reporting but has not been allowed to look at the screen, the
+  ally is told that too.
 
 ## What the software does not do
 
-- It does not take screenshots, and it never sends images.
+- It does not keep a picture of his screen and never sends one, to the ally, to
+  us, or to anyone.
+- It does not see everything. It looks a moment at a time, it can be wrong in
+  both directions, and some apps hide their screen from it. A quiet week is not
+  proof of a good one.
 - It does not record addresses, page text, search terms, or app names.
 - It does not block anything. It is a witness, not a wall.
 - It does not measure "days clean". It measures days of honest disclosure, and
@@ -80,7 +91,10 @@ For each event: a category, when it happened, when it arrived, a confidence
 number, a classifier version, which device, what state it ended in, and — if
 the subject wrote one — the note he chose to write.
 
-Nothing else. If the database were stolen in full, the worst a reader could
+For each device: its label, its software versions, when it last reported, and
+since when it has not been able to look, if it has not.
+
+Nothing about what was on a screen. If the database were stolen in full, the worst a reader could
 learn is that an event of some category occurred at some time and whether it
 was owned.
 

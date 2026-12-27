@@ -181,6 +181,7 @@ Store `deviceId` alongside the private key. It is needed on every later request.
 | `category` | see below | coarse label, never refined |
 | `confidence` | number, 0–1 inclusive | classifier confidence |
 | `classifierVersion` | string | |
+| `eventKey` | string, 16 to 64, optional | the device's own random id for this event, **the same on every retry** |
 
 Categories: `EXPLICIT_IMAGE`, `EXPLICIT_VIDEO`, `EXPLICIT_TEXT`, `SUGGESTIVE`,
 `BLOCKED_ATTEMPT`, `UNKNOWN`.
@@ -200,6 +201,11 @@ Categories: `EXPLICIT_IMAGE`, `EXPLICIT_VIDEO`, `EXPLICIT_TEXT`, `SUGGESTIVE`,
 > from `occurredAt`, so an offline device cannot hand its owner an
 > already-expired window.
 
+> `eventKey` is how a retry stays one event. A phone that loses the reply cannot
+> know whether the event landed, so it sends it again under a new nonce. With the
+> same `eventKey` it gets the first answer back: the same event, the same window,
+> and no second notification.
+
 ### 5.3 `POST /api/v1/sentinel/heartbeat`
 
 Every 15 minutes. The most important endpoint in the system: Ẹ̀rí cannot stop a
@@ -210,6 +216,13 @@ man deleting the app, so it makes the absence reportable instead.
 | `deviceId` | string |
 | `sentinelVersion` | string |
 | `classifierVersion` | string |
+| `osVersion` | string, optional |
+| `watching` | boolean, optional |
+
+`watching` is `false` when the phone has been in use and the sentinel has not
+been able to look. Android takes screen capture back at every restart, and on
+newer versions at every lock, until the man allows it again. Leave it out if the
+sentinel cannot tell. See § 8.
 
 **200:**
 
@@ -218,9 +231,13 @@ man deleting the app, so it makes the absence reportable instead.
   "ok": true,
   "graceWindowMinutes": 30,
   "heartbeatIntervalMinutes": 15,
-  "covenantActive": true
+  "covenantActive": true,
+  "openEvents": ["clx…"]
 }
 ```
+
+`openEvents` lists this device's own events that he can still answer. He answers
+on the web, so this is how the phone learns to stop asking him.
 
 `graceWindowMinutes` is echoed so a device picks up a change without polling.
 
@@ -338,6 +355,13 @@ ally was told about it.
 
 A device that has never sent a heartbeat is timed from registration, so a
 sentinel that was installed and never ran is not invisible.
+
+**Checking in and unable to look.** A device that keeps its heartbeat and sends
+`watching: false` is not quiet, and must not read as a quiet week either. The same
+two thresholds run from the first such heartbeat, and the record is kept as
+`NOT_WATCHING` where the other is `QUIET`. The ally is told in different words:
+the phone is there, and Ẹ̀rí cannot see. The first heartbeat with `watching: true`
+closes it. If a device stops checking in as well, `QUIET` is what is reported.
 
 ---
 

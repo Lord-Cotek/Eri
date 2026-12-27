@@ -49,6 +49,7 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
     graceWindowMinutes: auth.device.graceWindowMinutes,
     nonce: envelope.nonce,
     signature,
+    eventKey: envelope.eventKey,
   });
 
   return NextResponse.json({

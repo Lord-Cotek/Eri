@@ -10,7 +10,7 @@
 
 import "server-only";
 
-import type { AntecedentKind, EventCategory, EventState } from "@prisma/client";
+import type { AntecedentKind, EventCategory, EventState, SilenceKind } from "@prisma/client";
 import { PLATFORM_CAPABILITIES, RESOLVED_STATES } from "@eri/protocol";
 
 import { prisma } from "@/lib/prisma";
@@ -269,11 +269,11 @@ export async function devicesFor(subjectId: string) {
       registeredAt: true,
       sentinelVersion: true,
       classifierVersion: true,
+      notWatchingSince: true,
       silences: {
         where: { endedAt: null },
         orderBy: { startedAt: "desc" },
-        take: 1,
-        select: { id: true, severity: true, startedAt: true },
+        select: { id: true, kind: true, severity: true, startedAt: true },
       },
     },
   });
@@ -291,6 +291,7 @@ export async function openSilences(covenantId: string) {
     orderBy: { startedAt: "desc" },
     select: {
       id: true,
+      kind: true,
       severity: true,
       startedAt: true,
       allyNotifiedAt: true,
@@ -333,16 +334,21 @@ export async function weekRhythm(
   const silences = await prisma.silence.findMany({
     // Any gap that overlaps the week, including one that began before it.
     where: { device: { covenantId }, startedAt: { lt: end }, OR: [{ endedAt: null }, { endedAt: { gt: start } }] },
-    select: { startedAt: true, endedAt: true },
+    select: { kind: true, startedAt: true, endedAt: true },
   });
 
   // Only the part of each gap that fell inside the week. A phone lost on Sunday
   // night was not silent for three days of a week that had an hour left.
-  const silenceMs = silences.reduce((total, silence) => {
-    const from = Math.max(silence.startedAt.getTime(), start.getTime());
-    const until = Math.min((silence.endedAt ?? new Date()).getTime(), end.getTime());
-    return total + Math.max(0, until - from);
-  }, 0);
+  const hoursOf = (kind: SilenceKind) => {
+    const ms = silences
+      .filter((silence) => silence.kind === kind)
+      .reduce((total, silence) => {
+        const from = Math.max(silence.startedAt.getTime(), start.getTime());
+        const until = Math.min((silence.endedAt ?? new Date()).getTime(), end.getTime());
+        return total + Math.max(0, until - from);
+      }, 0);
+    return Math.round(ms / 3_600_000);
+  };
 
   const hours = [...new Set(events.map((e) => hourOf(e.occurredAt, zone)))].sort((a, b) => a - b);
 
@@ -354,7 +360,8 @@ export async function weekRhythm(
     contested: events.filter((e) => e.state === "CONTESTED").length,
     hours,
     disclosureStreakDays: await disclosureStreakDays(covenant, zone, new Date(Math.min(Date.now(), end.getTime() - 1))),
-    silenceHours: Math.round(silenceMs / 3_600_000),
+    silenceHours: hoursOf("QUIET"),
+    unseenHours: hoursOf("NOT_WATCHING"),
   };
 }
 
