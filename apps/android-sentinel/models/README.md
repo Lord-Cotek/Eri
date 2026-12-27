@@ -22,5 +22,6 @@ Checked: the nsfwjs conversion gives TensorFlow.js's own scores to five decimals
 Packing moves a score by 0.004 on average for the first and 0.0014 for the second.
 
 `false_alarms.py` repeats the measurement in the app's README. It puts ordinary
-pictures on made-up phone screens and scores them with the app's own arithmetic. It
+pictures on made-up phone screens, cuts them up as `Regions.kt` does, and scores them
+with the app's own arithmetic. It
 never shows a picture, and it must only ever be given ordinary ones.

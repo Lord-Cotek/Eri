@@ -4,7 +4,8 @@ package app.cotek.eri
  * Turns a run of looks into a decision. Pure, so it can be tested on a desk.
  *
  * One look is never enough: a picture scrolling past, or a single wrong score,
- * is not an event. It takes two in a short space of time. What follows is one
+ * is not an event. It takes two within half a minute, of the same thing or of
+ * the next one down the page. What follows is one
  * event for one sitting, not one for every look. If it is still going on when
  * his window has run out, that is a new event.
  */
@@ -29,7 +30,7 @@ class Judge(private var lastFlagAt: Long = 0L) {
 
     companion object {
         const val THRESHOLD = 0.7
-        const val CONFIRM_WITHIN = 12_000L
+        const val CONFIRM_WITHIN = 30_000L
         const val SITTING_GAP = 10 * 60_000L
     }
 }

@@ -19,6 +19,9 @@ object Times {
     /** The time as his own phone writes it. */
     fun clock(context: Context, at: Long): String = DateFormat.getTimeFormat(context).format(Date(at))
 
+    /** With the seconds, for telling one look from the next. */
+    fun exact(at: Long): String = SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date(at))
+
     fun ago(millis: Long): String {
         val minutes = millis / 60_000
         return when {

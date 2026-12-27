@@ -27,7 +27,7 @@ import android.window.OnBackInvokedDispatcher
  * Everything reflective lives on the web app.
  */
 class MainActivity : Activity() {
-    private enum class Screen { WELCOME, PAIR, SETUP, HOME, ABOUT, LICENCES, ENDED }
+    private enum class Screen { WELCOME, PAIR, SETUP, HOME, LOOKS, ABOUT, LICENCES, ENDED }
 
     private lateinit var store: Store
     private var screen = Screen.WELCOME
@@ -88,7 +88,7 @@ class MainActivity : Activity() {
 
     private fun fits(): Boolean = when (screen) {
         Screen.ABOUT, Screen.LICENCES, Screen.PAIR -> true
-        Screen.SETUP, Screen.HOME -> store.paired
+        Screen.SETUP, Screen.HOME, Screen.LOOKS -> store.paired
         Screen.WELCOME -> store.status == Store.Status.NEW
         Screen.ENDED -> !store.paired && store.status != Store.Status.NEW
     }
@@ -97,6 +97,7 @@ class MainActivity : Activity() {
     private val refresh = object : Runnable {
         override fun run() {
             Sync.refresh(this@MainActivity, notSooner = 45_000)
+            if (screen == Screen.LOOKS && Looks.last().firstOrNull()?.at != newest) draw()
             if ((screen == Screen.HOME || screen == Screen.SETUP) && standing() != drawn) {
                 if (!fits()) screen = first()
                 draw()
@@ -126,6 +127,7 @@ class MainActivity : Activity() {
             Screen.PAIR -> pair(page)
             Screen.SETUP -> setup(page)
             Screen.HOME -> home(page)
+            Screen.LOOKS -> looks(page)
             Screen.ABOUT -> about(page)
             Screen.LICENCES -> licences(page)
             Screen.ENDED -> ended(page)
@@ -301,7 +303,8 @@ class MainActivity : Activity() {
         }
         button("Check in now", primary = false) { Sync.run(this@MainActivity, checkIn = true) { ui.post { if (screen == Screen.HOME) draw() } } }
         button("Open the website", primary = false, top = 12) { Links.open(this@MainActivity, Links.home()) }
-        link("Permissions", top = 16) { go(Screen.SETUP) }
+        link("How the last looks went", top = 16) { go(Screen.LOOKS) }
+        link("Permissions", top = 0) { go(Screen.SETUP) }
         link("What this app does, and how to stop it", top = 0) { go(Screen.ABOUT) }
     }
 
@@ -309,6 +312,46 @@ class MainActivity : Activity() {
         page.text(name, R.color.muted, 12f, top)
         page.text(value, R.color.ink, 14f, 3)
     }
+
+    /* ── How the last looks went ──────────────────────────────────────── */
+
+    private var newest = 0L
+
+    /** For the time being, while Ẹ̀rí is being tried out: whether a miss was a look that failed, or one that judged wrongly. */
+    private fun looks(page: Page) = with(page) {
+        val all = Looks.last()
+        newest = all.firstOrNull()?.at ?: 0L
+        eyebrow("The last looks", top = 0)
+        title("What each one came to.")
+        body("Numbers only, kept on this phone until the app stops, and never sent. 0 is ordinary and 100 is explicit. It asks you at ${percent(Judge.THRESHOLD)}, reached twice within half a minute.")
+        if (all.isEmpty()) {
+            body("It has not looked yet.", color = R.color.ink)
+        } else {
+            val judged = all.filter { it.sight == Watcher.Sight.SEEN }
+            val fresh = judged.filter { !it.same }
+            card {
+                val top = judged.maxByOrNull { it.score.total }
+                fact(this, "Looks since ${Times.clock(this@MainActivity, all.last().at)}", "${all.size}", 0)
+                fact(this, "Could see", "${judged.size}", 14)
+                fact(this, "Hidden by the app on the screen", "${all.count { it.sight == Watcher.Sight.HIDDEN }}", 14)
+                fact(this, "Got no picture", "${all.count { it.sight == Watcher.Sight.NOTHING }}", 14)
+                if (top != null) fact(this, "Highest", "${percent(top.score.total)} at ${Times.exact(top.at)}", 14)
+                if (fresh.isNotEmpty()) fact(this, "Time for one look", "${fresh.map { it.millis }.sorted()[fresh.size / 2]} ms, longest ${fresh.maxOf { it.millis }} ms", 14)
+            }
+            text("Time, result, the two models, pictures judged", R.color.muted, 11f, 22)
+            for (look in all.filter { !it.same }.take(40)) {
+                val said = when (look.sight) {
+                    Watcher.Sight.SEEN -> "${percent(look.score.total)}  (${percent(look.score.first)} and ${percent(look.score.second)})  ${look.score.parts}"
+                    Watcher.Sight.HIDDEN -> "hidden"
+                    Watcher.Sight.NOTHING -> "no picture"
+                }
+                text("${Times.exact(look.at)}  $said", if (look.score.total >= Judge.THRESHOLD) R.color.amber else R.color.ink, 13f, 8)
+            }
+        }
+        button("Back", top = 24) { go(first()) }
+    }
+
+    private fun percent(value: Double): String = Math.round(value * 100).toString()
 
     /* ── The whole account of it ──────────────────────────────────────── */
 
@@ -387,7 +430,7 @@ class MainActivity : Activity() {
 
     private fun previous(): Screen? = when (screen) {
         Screen.PAIR -> if (store.status == Store.Status.NEW) Screen.WELCOME else Screen.ENDED
-        Screen.ABOUT -> first()
+        Screen.ABOUT, Screen.LOOKS -> first()
         Screen.LICENCES -> Screen.ABOUT
         Screen.SETUP -> if (store.ready) Screen.HOME else null
         else -> null

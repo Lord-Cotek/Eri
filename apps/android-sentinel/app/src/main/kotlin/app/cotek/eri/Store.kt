@@ -70,6 +70,7 @@ class Store(context: Context) {
     /** Forget everything except why it stopped. */
     fun wipe(why: Status) {
         Keys.destroy()
+        Looks.forget()
         put { clear().putString("status", why.name) }
     }
 

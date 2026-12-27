@@ -33,9 +33,14 @@ class Watcher(
     private var pixels = IntArray(size.x * size.y)
     private val display: VirtualDisplay
 
-    /** Set by the last look, and only a number. */
-    var score = 0.0
+    /** Set by the last look, and only numbers. */
+    var score = NOTHING
         private set
+
+    /** Whether the last look found the screen as the one before had left it. */
+    var same = false
+        private set
+    private var outline: IntArray? = null
 
     init {
         // Android requires this before a display may be made, and it is how the
@@ -57,15 +62,25 @@ class Watcher(
             pixels = IntArray(size.x * size.y)
             display.resize(size.x, size.y, DENSITY)
         }
-        score = 0.0
+        val before = score
+        score = NOTHING
+        same = false
         val frame = Frame(size.x, size.y, pixels)
         try {
             if (!take()) return Sight.NOTHING
-            score = Hooks.score(frame) ?: 0.0
-            if (score == 0.0) {
-                if (frame.hidden()) return Sight.HIDDEN
-                score = classifier.score(frame)
+            val pretend = Hooks.score(frame)
+            if (pretend != null) {
+                score = Classifier.Score(pretend, pretend, 1)
+                return Sight.SEEN
             }
+            if (frame.hidden()) {
+                outline = null
+                return Sight.HIDDEN
+            }
+            val now = frame.outline()
+            same = outline?.let { old -> now.indices.all { kotlin.math.abs(now[it] - old[it]) <= STILL } } ?: false
+            // Judging the same screen again would say the same, and cost the battery for it.
+            score = if (same) before else classifier.score(frame).also { outline = now }
             return Sight.SEEN
         } finally {
             frame.forget()
@@ -132,6 +147,8 @@ class Watcher(
     }
 
     private companion object {
+        val NOTHING = Classifier.Score(0.0, 0.0, 0)
+        const val STILL = 3
         const val SHORT = 448
         const val DENSITY = 160
     }

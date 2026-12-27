@@ -178,7 +178,9 @@ class SentinelService : Service() {
         } catch (_: RuntimeException) {
             Watcher.Sight.NOTHING
         }
-        Hooks.looked(sight, eyes.score, System.currentTimeMillis() - now)
+        val score = eyes.score.total
+        Looks.add(Looks.Look(now, sight, eyes.score, eyes.same, System.currentTimeMillis() - now))
+        Hooks.looked(sight, score, System.currentTimeMillis() - now)
         if (sight != Watcher.Sight.SEEN) {
             blind(now)
             return
@@ -189,12 +191,12 @@ class SentinelService : Service() {
             store.unseenSince = 0L
             Sync.run(this, checkIn = true)
         }
-        when (judge.see(now, eyes.score, store.graceMinutes * 60_000L)) {
+        when (judge.see(now, score, store.graceMinutes * 60_000L)) {
             Judge.Verdict.NOTHING -> Unit
             Judge.Verdict.LOOK_AGAIN -> nextLook = now + STEP
             Judge.Verdict.FLAG -> {
                 store.lastFlagAt = now
-                Sync.flagged(this, now, eyes.score)
+                Sync.flagged(this, now, score)
             }
         }
     }
@@ -283,7 +285,7 @@ class SentinelService : Service() {
         private const val ACTION_LOOK = "app.cotek.eri.LOOK"
         private const val EXTRA_LEAVE = "leave"
         private const val STEP = 2_000L
-        private const val EVERY = 9_000L
+        private const val EVERY = 4_000L
         private const val BLIND_AFTER = 180_000L
 
         /** True once the app has put Android's question in front of him since the last unlock. */

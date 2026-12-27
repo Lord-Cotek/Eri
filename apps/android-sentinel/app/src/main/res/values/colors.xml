@@ -7,6 +7,7 @@
     <color name="ink">#E8EBF2</color>
     <color name="muted">#8892A6</color>
     <color name="steel">#93AECB</color>
+    <color name="amber">#D9A441</color>
     <color name="alert">#C4574F</color>
     <color name="ripple">#3393AECB</color>
 </resources>

@@ -21,6 +21,7 @@ private const val MINUTES = 60_000L
 
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "canonical") return canonical()
+    if (args.firstOrNull() == "regions") return regions(args.drop(1))
 
     println("Judge")
     val grace = 30 * MIN
@@ -32,7 +33,11 @@ fun main(args: Array<String>) {
     }
     Judge().let {
         it.see(t, 0.75, grace)
-        check("two looks far apart are not one event", it.see(t + 13_000, 0.75, grace) == Judge.Verdict.LOOK_AGAIN)
+        check("two looks far apart are not one event", it.see(t + 31_000, 0.75, grace) == Judge.Verdict.LOOK_AGAIN)
+    }
+    Judge().let {
+        it.see(t, 0.75, grace); it.see(t + 4_000, 0.1, grace)
+        check("two of them down one page are", it.see(t + 12_000, 0.75, grace) == Judge.Verdict.FLAG)
     }
     Judge().let {
         check("below the line is nothing", it.see(t, 0.69, grace) == Judge.Verdict.NOTHING)
@@ -51,6 +56,17 @@ fun main(args: Array<String>) {
         it.see(t + 2 * MIN, 0.9, grace)
         check("a restart does not ask him twice", it.see(t + 2 * MIN + 2_000, 0.9, grace) == Judge.Verdict.NOTHING)
     }
+
+    println("Finding the pictures on a screen")
+    fun screen(back: Int, paint: (IntArray) -> Unit) = IntArray(448 * 970) { back }.also(paint)
+    fun IntArray.picture(x: Int, y: Int, w: Int, h: Int) { for (r in y until y + h) for (c in x until x + w) this[r * 448 + c] = (r * 7919 + c * 104729) and 0xFFFFFF }
+    fun IntArray.words(y: Int) { for (r in y until y + 9) for (c in 60 until 400) if ((c / 3 + r) % 3 == 0) this[r * 448 + c] = 0xE7E9EA }
+    check("a plain page has none", Regions.find(screen(0xFFFFFF) {}, 448, 970).isEmpty())
+    check("words are not pictures", Regions.find(screen(0) { for (y in 100 until 900 step 16) it.words(y) }, 448, 970).isEmpty())
+    check("a post's picture, exactly", Regions.find(screen(0) { it.words(100); it.words(120); it.picture(60, 150, 374, 300); it.words(470) }, 448, 970) == listOf(Piece(60, 150, 374, 300)))
+    check("four in a grid are four", Regions.find(screen(0) { p -> for (x in listOf(60, 248)) for (y in listOf(150, 292)) p.picture(x, y, 186, 140) }, 448, 970).size == 4)
+    check("an icon is too small", Regions.find(screen(0) { it.picture(20, 20, 60, 60) }, 448, 970).isEmpty())
+    check("a picture filling the screen is left to the squares", Regions.find(screen(0) { it.picture(0, 0, 448, 970) }, 448, 970).isEmpty())
 
     println("Circumstances")
     fun signals() = Signals(HashMap()) { UTC }
@@ -93,4 +109,13 @@ private fun canonical() {
     )
     for (word in awkward) println(Canonical.of(mapOf("z" to word, "a" to 1, "Z" to true, "_" to false, "é" to 2L)))
     for (n in listOf(0.0, 1.0, 0.5, 0.97, 0.999, 0.996, 0.0049, 0.005, 0.1, 0.30000000000000004)) println(Canonical.of(mapOf("n" to n)))
+}
+
+/** Cuts up raw screens and prints the pieces, for models/ to compare with its own. */
+private fun regions(files: List<String>) {
+    for (file in files) {
+        val raw = java.io.File(file).readBytes()
+        val pixels = IntArray(raw.size / 3) { (raw[it * 3].toInt() and 255 shl 16) or (raw[it * 3 + 1].toInt() and 255 shl 8) or (raw[it * 3 + 2].toInt() and 255) }
+        println(Regions.find(pixels, 448, pixels.size / 448).joinToString(" ") { "${it.y},${it.x},${it.height},${it.width}" })
+    }
 }

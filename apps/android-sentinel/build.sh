@@ -17,8 +17,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 VARIANT=${1:-debug}
-VERSION_NAME=0.1.0
-VERSION_CODE=1
+VERSION_NAME=0.2.0
+VERSION_CODE=2
 LIB=${ERI_ANDROID_LIB:-$HOME/.cache/eri-android}
 OUT=${ERI_ANDROID_OUT:-$PWD/build}/$VARIANT
 MIN=29

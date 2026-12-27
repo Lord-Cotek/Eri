@@ -34,32 +34,40 @@ class Classifier(context: Context) : AutoCloseable {
         }
     }
 
-    /** The highest score over three overlapping squares that cover the screen. */
-    fun score(frame: Frame): Double {
-        var worst = 0.0
+    /** The highest score of any picture on the screen, and of three overlapping squares that cover all of it. */
+    fun score(frame: Frame): Score {
+        var worst = Score(0.0, 0.0, 0)
+        var parts = 0
         try {
             val side = minOf(frame.width, frame.height)
             val run = maxOf(frame.width, frame.height) - side
-            for (part in 0..2) {
+            val squares = (0..2).map { part ->
                 val along = run * part / 2
-                val x = if (frame.width > frame.height) along else 0
-                val y = if (frame.width > frame.height) 0 else along
-                fill(frame, x, y, side)
-                worst = maxOf(worst, together())
+                if (frame.width > frame.height) Piece(along, 0, side, side) else Piece(0, along, side, side)
+            }
+            for (piece in Regions.find(frame.pixels, frame.width, frame.height) + squares) {
+                fill(frame, piece)
+                parts++
+                val here = together()
+                if (here.total > worst.total) worst = here
             }
         } finally {
             for (i in 0 until input.capacity()) input.put(i, 0f)
         }
-        return worst
+        return worst.copy(parts = parts)
     }
 
-    private fun together(): Double {
+    /** What each model said about the piece that worried them most, and how many pieces there were. */
+    data class Score(val first: Double, val second: Double, val parts: Int) {
+        val total: Double get() = (first + second) / 2
+    }
+
+    private fun together(): Score {
         val kinds = ask(sorter)
         val first = (kinds[DRAWN] + kinds[PHOTO]).toDouble().coerceIn(0.0, 1.0)
         // Below this the average cannot reach the threshold whatever the other says.
-        if (first < 2 * Judge.THRESHOLD - 1) return first / 2
-        val second = ask(checker)[1].toDouble().coerceIn(0.0, 1.0)
-        return (first + second) / 2
+        if (first < 2 * Judge.THRESHOLD - 1) return Score(first, 0.0, 1)
+        return Score(first, ask(checker)[1].toDouble().coerceIn(0.0, 1.0), 1)
     }
 
     private fun ask(session: OrtSession): FloatArray {
@@ -72,15 +80,19 @@ class Classifier(context: Context) : AutoCloseable {
         }
     }
 
-    /** Shrinks one square to the size the models want, averaging as it goes. */
-    private fun fill(frame: Frame, left: Int, top: Int, side: Int) {
+    /**
+     * Shrinks one piece to the size the models want, averaging as it goes. A
+     * piece that is not square is squeezed into one, which is how both models
+     * were shown their own pictures.
+     */
+    private fun fill(frame: Frame, piece: Piece) {
         var at = 0
         for (row in 0 until SIDE) {
-            val y0 = top + row * side / SIDE
-            val y1 = maxOf(y0 + 1, top + (row + 1) * side / SIDE)
+            val y0 = piece.y + row * piece.height / SIDE
+            val y1 = maxOf(y0 + 1, piece.y + (row + 1) * piece.height / SIDE)
             for (column in 0 until SIDE) {
-                val x0 = left + column * side / SIDE
-                val x1 = maxOf(x0 + 1, left + (column + 1) * side / SIDE)
+                val x0 = piece.x + column * piece.width / SIDE
+                val x1 = maxOf(x0 + 1, piece.x + (column + 1) * piece.width / SIDE)
                 var r = 0
                 var g = 0
                 var b = 0
@@ -104,8 +116,8 @@ class Classifier(context: Context) : AutoCloseable {
     }
 
     companion object {
-        /** Bump whenever a model, a threshold or the squares change. */
-        const val VERSION = "android-1.0.0"
+        /** Bump whenever a model, a threshold or the way the screen is cut changes. */
+        const val VERSION = "android-1.1.0"
         private const val SIDE = 224
         private val SHAPE = longArrayOf(1, 224, 224, 3)
 
@@ -128,6 +140,27 @@ class Frame(val width: Int, val height: Int, val pixels: IntArray) {
         var lit = 0
         for (i in from until to) if (pixels[i] and 0xF8F8F8 != 0) lit++
         return lit < (to - from) / 1000
+    }
+
+    /**
+     * The screen as 16 by 32 shades of grey: enough to tell that nothing has
+     * moved since the last look, and not to look at the same thing twice.
+     */
+    fun outline(): IntArray {
+        val out = IntArray(16 * 32)
+        for (row in 0 until 32) for (column in 0 until 16) {
+            var sum = 0
+            var n = 0
+            for (y in row * height / 32 until (row + 1) * height / 32 step 2) {
+                for (x in column * width / 16 until (column + 1) * width / 16 step 2) {
+                    val p = pixels[y * width + x]
+                    sum += (p ushr 16 and 255) + (p ushr 8 and 255) + (p and 255)
+                    n++
+                }
+            }
+            out[row * 16 + column] = if (n == 0) 0 else sum / (3 * n)
+        }
+        return out
     }
 
     fun forget() = pixels.fill(0)

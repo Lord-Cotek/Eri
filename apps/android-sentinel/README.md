@@ -16,11 +16,12 @@ invariant can actually be broken.
   and by a job that Android keeps across restarts (`Clock.kt`). What could not be sent
   waits, in order, and is sent with the time it happened.
 - **Looks** at the screen through Android's own screen capture, which he allows
-  (`Watcher.kt`). Every nine seconds while the phone is in use, sooner after he changes
+  (`Watcher.kt`). Every four seconds while the phone is in use, sooner after he changes
   apps, never while it is locked. Nothing is drawn between looks. One frame of 448
   pixels across exists at a time, in memory, and is overwritten once it has a score.
 - **Decides** with two small models that must agree (`Classifier.kt`), twice within
-  twelve seconds (`Judge.kt`). One sitting is one event.
+  thirty seconds (`Judge.kt`). Each picture on the screen is judged by itself
+  (`Regions.kt`). One sitting is one event.
 - **Asks him first**, by a notification, before anything reaches his ally. He answers on
   the website, where the window lives (`PromptActivity.kt`).
 - **Says when it cannot look.** Android takes the permission back at every restart, and
@@ -29,6 +30,8 @@ invariant can actually be broken.
 - **Notices circumstances**: a late hour, a long idle before unlocking, off the charger
   overnight, rapid app switching (`Signals.kt`). The last needs Usage access, which is
   optional. App names are compared in memory and never kept.
+- **Shows him how the last looks went** (`Looks.kt`): times and scores, in memory, never
+  sent. It is there while the app is being tried out.
 - **Is never hidden.** A notification says it is running and that he installed it.
 
 `Envelope.kt` is the only place a request is built. `npm run check:privacy` reads it.
@@ -55,26 +58,44 @@ screen for less than a few seconds. Photos in his files, unless he opens them.
 
 ## How often it is wrong
 
+**What went wrong in 0.1.0.** On a real phone it caught a full-screen scene and missed
+a post on X. It judged three squares as wide as the screen, so a picture inside a post
+was a third of what the models saw, with words around it. Since 0.2.0 the screen is
+first cut along its plain lines and every picture on it is judged by itself
+(`Regions.kt`). The squares are still judged too.
+
+How much that matters, measured with a harmless stand-in: 300 ordinary pictures that the
+first model is sure are drawings, and how often it is still sure (0.7 or more) once they
+are on a screen.
+
+| Where the picture was | 0.1.0 | 0.2.0 |
+|---|---|---|
+| Opened in a viewer | 81% | 97% |
+| One picture in a post | 52% | 97% |
+| One of four in a post | 6% | 80% |
+
+It also looks every 4 seconds instead of 9, skips a screen that has not moved, and takes
+two hits within 30 seconds, instead of 12, of the same picture or the next one down.
+
 **False alarms, measured here** on ordinary pictures from COCO, ImageNet samples, an
 anatomy textbook and a clothing set, with the models and the arithmetic the app uses:
 
-| What was on the screen | Flagged | Of | Rate |
-|---|---|---|---|
-| A scrolling page, two pictures on it | 1 | 4,311 | 0.02% |
-| A photo of people opened in a viewer | 1 | 2,693 | 0.04% |
-| A photo of people zoomed to fill the whole screen | 14 | 2,693 | 0.5% |
-| Of these, people with a surfboard, mostly at the beach, both ways | 0 | 284 | 0% |
-| The same pictures by themselves, 8,620 of them | 6 | 8,620 | 0.07% |
+| What was on the screen | 0.1.0 | 0.2.0 | Of | Rate now |
+|---|---|---|---|---|
+| A feed with up to four pictures on screen | 1 | 7 | 3,489 | 0.2% |
+| A photo of people opened in a viewer | 1 | 2 | 2,693 | 0.07% |
+| A photo of people zoomed to fill the whole screen | 14 | 14 | 2,693 | 0.5% |
 
-Close-ups of people that fill the screen are where it is weakest. The line was 0.6 at
-first and gave 23 of those; it was moved to 0.7. The first model on its own, at the same
-line, flagged about 89 of the 8,620.
+Seeing more has a price: about one ordinary picture in 1,400 now scores high enough, so a
+man who scrolls past hundreds a day should expect a false alarm now and then. Both looks
+usually fall on the same picture, so asking for two does not remove these.
 
 **Misses, not measured.** That would take explicit pictures, and none were downloaded,
 opened or made. What the makers say about their own models: nsfwjs gives about 93%
 accuracy for this one; Yahoo publishes no figure for open_nsfw and says it does not
 guarantee its accuracy. Asking two models to agree lowers false alarms and must also
-raise misses, by how much nobody has measured.
+raise misses, by how much nobody has measured. "How the last looks went" in the app shows
+what each look came to, on that phone only, so a miss there can be explained.
 
 **Not covered:** paintings and sculpture, drawings and games beyond a handful, and any
 picture of how it does over weeks of one man's real use.

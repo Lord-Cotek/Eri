@@ -9,7 +9,7 @@ printf 'package app.cotek.eri\nobject Config { const val VERSION = "0" }\nintern
 TOOLS=$(ls "$LIB"/*.jar | grep -vE 'android-all|onnxruntime' | paste -sd:)
 STD=$(ls "$LIB"/kotlin-stdlib-*.jar | head -1)
 java -cp "$TOOLS" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STD" -d "$OUT/classes" \
-  $SRC/{Canonical,Judge,Signals,Envelope}.kt tests/Tests.kt "$OUT/Stubs.kt"
+  $SRC/{Canonical,Judge,Regions,Signals,Envelope}.kt tests/Tests.kt "$OUT/Stubs.kt"
 java -cp "$OUT/classes:$STD" app.cotek.eri.TestsKt
 
 echo "Canonical JSON, against the JavaScript that verifies it"
