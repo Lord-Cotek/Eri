@@ -83,6 +83,14 @@ enum SilenceKind {
   NOT_WATCHING
 }
 
+/// Why a phone in use was not seen. See GAP_REASONS in packages/protocol.
+enum GapReason {
+  OFF
+  STOPPED
+  BLOCKED
+  HIDDEN
+}
+
 enum SilenceSeverity {
   WARNING
   ALERT
@@ -264,6 +272,7 @@ model Device {
   events      Event[]
   antecedents Antecedent[]
   silences    Silence[]
+  gaps        Gap[]
 
   @@index([subjectId])
   @@index([covenantId])
@@ -311,6 +320,9 @@ model Event {
   /// When the server accepted it. The grace window runs from here, not from
   /// `occurredAt`, so an offline device cannot burn a man's window for him.
   receivedAt DateTime @default(now())
+
+  /// Until when it went on, if it did. He is asked once however long that is.
+  lastSeenAt DateTime?
 
   category          EventCategory
   confidence        Float
@@ -382,6 +394,29 @@ model Silence {
 
   @@index([deviceId, startedAt])
   @@index([endedAt])
+}
+
+/// Time a phone was in use and was not seen, as the phone itself counted it.
+/// The ally is told at once, because a gap he hears of tomorrow is a gap that
+/// worked. It says which of four kinds and how long. Never what was open.
+model Gap {
+  id              String    @id @default(cuid())
+  deviceId        String
+  /// The device's own random id for it, so a retry is never a second gap.
+  gapKey          String
+  reason          GapReason
+  startedAt       DateTime
+  /// Minutes of use, not of the clock. Null when the phone cannot know.
+  usedMinutes     Int?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
+  allyNotifiedAt  DateTime?
+  allyToldOverAt  DateTime?
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, gapKey])
+  @@index([deviceId, startedAt])
 }
 
 // ------------------------------------------------------------------

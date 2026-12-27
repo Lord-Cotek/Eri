@@ -15,6 +15,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { HEARTBEAT_INTERVAL_MINUTES, heartbeatRequest } from "@eri/protocol";
 
+import { recordGap } from "@/lib/gaps";
 import { prisma } from "@/lib/prisma";
 import { LIMITS } from "@/lib/rate-limit";
 import { authenticateDevice, readEnvelope, sentinelRoute } from "@/lib/sentinel";
@@ -54,7 +55,8 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
 
   await prisma.$transaction(async (tx) => {
     // The first "I cannot look" starts the clock; later ones leave it running.
-    if (envelope.watching === false) {
+    // A phone that reports its gaps says far more, and sooner, so it has no clock here.
+    if (envelope.watching === false && !envelope.gapKey) {
       await tx.device.updateMany({
         where: { id: auth.device.id, notWatchingSince: null },
         data: { notWatchingSince: now },
@@ -68,7 +70,7 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
         status: "ACTIVE",
         sentinelVersion: envelope.sentinelVersion,
         classifierVersion: envelope.classifierVersion,
-        ...(envelope.watching === true ? { notWatchingSince: null } : {}),
+        ...(envelope.watching === true || envelope.gapKey ? { notWatchingSince: null } : {}),
         ...(envelope.osVersion ? { osVersion: envelope.osVersion } : {}),
       },
     });
@@ -80,11 +82,22 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
       where: {
         deviceId: auth.device.id,
         endedAt: null,
-        ...(envelope.watching === false ? { kind: "QUIET" as const } : {}),
+        ...(envelope.watching === false && !envelope.gapKey ? { kind: "QUIET" as const } : {}),
       },
       data: { endedAt: now },
     });
   });
+
+  if (envelope.gapKey && envelope.gapReason && envelope.gapStartedAt) {
+    await recordGap({
+      deviceId: auth.device.id,
+      gapKey: envelope.gapKey,
+      reason: envelope.gapReason,
+      startedAt: new Date(envelope.gapStartedAt),
+      usedMinutes: envelope.gapUsedMinutes,
+      endedAt: envelope.gapEndedAt ? new Date(envelope.gapEndedAt) : undefined,
+    });
+  }
 
   // Only this device's own, and only back to the man they are waiting for.
   const open = await prisma.event.findMany({

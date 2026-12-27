@@ -20,7 +20,10 @@ class Watcher(private val classifier: Classifier) {
     /** Whether the last look found the screen as the one before had left it. */
     var same = false
         private set
-    private var outline: IntArray? = null
+
+    /** The last screen it could see, as 16 by 32 greys. */
+    var outline: IntArray? = null
+        private set
 
     fun look(eyes: LookService): Sight {
         val before = score
@@ -30,8 +33,10 @@ class Watcher(private val classifier: Classifier) {
         val small = shrink(picture)
         val frame = Frame(small.width, small.height, pixels(small))
         try {
+            val now = frame.outline()
             val pretend = Hooks.score(frame)
             if (pretend != null) {
+                outline = now
                 score = Classifier.Score(pretend, pretend, 1)
                 return Sight.SEEN
             }
@@ -39,7 +44,6 @@ class Watcher(private val classifier: Classifier) {
                 outline = null
                 return Sight.HIDDEN
             }
-            val now = frame.outline()
             same = outline?.let { old -> now.indices.all { kotlin.math.abs(now[it] - old[it]) <= STILL } } ?: false
             // Judging the same screen again would say the same, and cost the battery for it.
             score = if (same) before else classifier.score(frame).also { outline = now }

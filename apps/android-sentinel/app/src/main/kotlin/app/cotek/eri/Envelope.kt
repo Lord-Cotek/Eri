@@ -33,8 +33,11 @@ object Envelope {
             put("osVersion", osVersion)
         }
 
-    /** `eventKey` stays the same across retries, so one event is never counted twice. */
-    fun event(sentAt: Long, deviceId: String, occurredAt: Long, category: String, confidence: Double, eventKey: String): Map<String, Any> =
+    /**
+     * `eventKey` stays the same across retries, so one event is never counted twice.
+     * `lastSeenAt` says until when it went on, and is sent on that same event.
+     */
+    fun event(sentAt: Long, deviceId: String, occurredAt: Long, category: String, confidence: Double, eventKey: String, lastSeenAt: Long = 0): Map<String, Any> =
         base("event", sentAt).apply {
             put("deviceId", deviceId)
             put("occurredAt", instant(occurredAt))
@@ -42,6 +45,7 @@ object Envelope {
             put("confidence", confidence)
             put("classifierVersion", Classifier.VERSION)
             put("eventKey", eventKey)
+            if (lastSeenAt != 0L) put("lastSeenAt", instant(lastSeenAt))
         }
 
     /**

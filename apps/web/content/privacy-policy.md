@@ -89,8 +89,10 @@ check that runs against both is part of the build.
   phone and can never manufacture one.
 - **When it last checked in.** Every fifteen minutes, so its absence is
   reportable.
-- **Whether it has been able to look.** Android asks you to allow it again after
-  a restart or a lock. If you have not, the phone says so, and nothing more.
+- **Whether it has been able to look.** If your phone was in use and Ẹ̀rí could
+  not see it, the phone says which of four kinds of gap it was (switched off,
+  stopped, nothing to look at, or a screen that hides itself), when it began and
+  ended, and how many minutes the phone was in use. Never what was open.
 
 ### When something is detected
 
@@ -108,7 +110,10 @@ This is the whole of it:
 
 On Android the frame is a picture of your screen, taken every few seconds while
 the phone is in use and you have allowed it. It can hold anything that was on
-the screen. The classifier runs on your device and the frame it examined is discarded
+the screen. You allow it through Android's accessibility permission. That
+permission can also let an app read the words on a screen, follow what you type
+and press buttons for you. Ẹ̀rí asks Android for pictures only, so Android
+refuses it the rest. The classifier runs on your device and the frame it examined is discarded
 immediately. It is never written to storage and never sent anywhere.
 
 ### Circumstances
@@ -132,7 +137,8 @@ is not stored, and the counts are deleted within three days.
 **Your ally sees** resolved events only: the category, the time, whether you
 came forward, and the note you chose to write. He sees a weekly question and a
 plain summary of the week's counts. He is told when a device goes quiet,
-and when you retire one.
+when one was in use and Ẹ̀rí could not see it, with how long, and when you retire
+one.
 
 **Your ally never sees** anything during your grace window — not the event, not
 that one is pending, not a count, not a badge. Nothing at all until it resolves

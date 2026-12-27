@@ -10,7 +10,7 @@
 
 import "server-only";
 
-import type { AntecedentKind, EventCategory, EventState, SilenceKind } from "@prisma/client";
+import type { AntecedentKind, EventCategory, EventState, GapReason, SilenceKind } from "@prisma/client";
 import { PLATFORM_CAPABILITIES, RESOLVED_STATES } from "@eri/protocol";
 
 import { prisma } from "@/lib/prisma";
@@ -33,7 +33,7 @@ export async function pendingEvents(covenantId: string) {
   return prisma.event.findMany({
     where: { covenantId, state: "PENDING" },
     orderBy: { windowExpiresAt: "asc" },
-    select: { id: true, category: true, occurredAt: true, windowExpiresAt: true },
+    select: { id: true, category: true, occurredAt: true, lastSeenAt: true, windowExpiresAt: true },
   });
 }
 
@@ -174,6 +174,7 @@ export type TimelineEntry = {
   id: string;
   category: EventCategory;
   occurredAt: Date;
+  lastSeenAt: Date | null;
   resolvedAt: Date | null;
   state: Exclude<EventState, "PENDING">;
   disclosureNote: string | null;
@@ -195,6 +196,7 @@ export async function allyTimeline(covenantId: string, allyId: string, take = 40
       id: true,
       category: true,
       occurredAt: true,
+      lastSeenAt: true,
       resolvedAt: true,
       state: true,
       disclosureNote: true,
@@ -206,6 +208,7 @@ export async function allyTimeline(covenantId: string, allyId: string, take = 40
     id: event.id,
     category: event.category,
     occurredAt: event.occurredAt,
+    lastSeenAt: event.lastSeenAt,
     resolvedAt: event.resolvedAt,
     state: event.state as Exclude<EventState, "PENDING">,
     disclosureNote: event.disclosureNote,
@@ -275,6 +278,11 @@ export async function devicesFor(subjectId: string) {
         orderBy: { startedAt: "desc" },
         select: { id: true, kind: true, severity: true, startedAt: true },
       },
+      gaps: {
+        where: { endedAt: null },
+        orderBy: { startedAt: "desc" },
+        select: { id: true, reason: true, startedAt: true, endedAt: true, usedMinutes: true },
+      },
     },
   });
 }
@@ -295,6 +303,30 @@ export async function openSilences(covenantId: string) {
       severity: true,
       startedAt: true,
       allyNotifiedAt: true,
+      device: { select: { label: true } },
+    },
+  });
+}
+
+/**
+ * Time his phone was in use and was not seen, that the ally has been told of:
+ * whatever is still going on, and what ended in the last seven days.
+ */
+export async function recentGaps(covenantId: string, now = new Date()) {
+  return prisma.gap.findMany({
+    where: {
+      device: { covenantId, status: { not: "RETIRED" } },
+      allyNotifiedAt: { not: null },
+      OR: [{ endedAt: null }, { endedAt: { gt: new Date(now.getTime() - 7 * 86_400_000) } }],
+    },
+    orderBy: { startedAt: "desc" },
+    take: 20,
+    select: {
+      id: true,
+      reason: true,
+      startedAt: true,
+      endedAt: true,
+      usedMinutes: true,
       device: { select: { label: true } },
     },
   });
@@ -337,6 +369,15 @@ export async function weekRhythm(
     select: { kind: true, startedAt: true, endedAt: true },
   });
 
+  // The phone's own count of use, so a night with it off is not a night of use.
+  const gaps = await prisma.gap.groupBy({
+    by: ["reason"],
+    where: { device: { covenantId }, startedAt: { gte: start, lt: end } },
+    _sum: { usedMinutes: true },
+    _count: true,
+  });
+  const gapOf = (reason: GapReason) => gaps.find((gap) => gap.reason === reason);
+
   // Only the part of each gap that fell inside the week. A phone lost on Sunday
   // night was not silent for three days of a week that had an hour left.
   const hoursOf = (kind: SilenceKind) => {
@@ -362,6 +403,9 @@ export async function weekRhythm(
     disclosureStreakDays: await disclosureStreakDays(covenant, zone, new Date(Math.min(Date.now(), end.getTime() - 1))),
     silenceHours: hoursOf("QUIET"),
     unseenHours: hoursOf("NOT_WATCHING"),
+    offMinutes: gapOf("OFF")?._sum.usedMinutes ?? 0,
+    hiddenMinutes: gapOf("HIDDEN")?._sum.usedMinutes ?? 0,
+    timesStopped: gapOf("STOPPED")?._count ?? 0,
   };
 }
 

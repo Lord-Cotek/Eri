@@ -32,7 +32,10 @@ export type RecordEventInput = {
   nonce: string;
   signature: string;
   eventKey?: string;
+  lastSeenAt?: Date;
 };
+
+type RecordedEvent = { id: string; windowExpiresAt: Date; state: EventState };
 
 /**
  * Accept an event from a sentinel.
@@ -42,14 +45,15 @@ export type RecordEventInput = {
  * would be reported for failing to answer a question nobody had asked him yet.
  *
  * An event the device has already told us about returns the first answer: the
- * same id and the same window, and he is not asked twice.
+ * same id and the same window, and he is not asked twice. If it is told that it
+ * went on, that is written down, and it hears how the event stands by now.
  */
-export async function recordEvent(input: RecordEventInput): Promise<{ id: string; windowExpiresAt: Date }> {
+export async function recordEvent(input: RecordEventInput): Promise<RecordedEvent> {
   const receivedAt = new Date();
   const windowExpiresAt = windowExpiryFrom(receivedAt, input.graceWindowMinutes);
 
   const known = input.eventKey ? await eventByKey(input.deviceId, input.eventKey) : null;
-  if (known) return known;
+  if (known) return wentOn(known, input.lastSeenAt);
 
   const event = await prisma.event
     .create({
@@ -66,6 +70,7 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
       nonce: input.nonce,
       signature: input.signature,
       eventKey: input.eventKey ?? null,
+      lastSeenAt: input.lastSeenAt && input.lastSeenAt > input.occurredAt ? input.lastSeenAt : null,
     },
   })
     .catch(async (error: unknown) => {
@@ -77,7 +82,7 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
       if (!other) throw error;
       return { ...other, known: true as const };
     });
-  if ("known" in event) return { id: event.id, windowExpiresAt: event.windowExpiresAt };
+  if ("known" in event) return wentOn(event, input.lastSeenAt);
 
   const subject = await prisma.user.findUnique({ where: { id: input.subjectId }, select: { timeZone: true } });
 
@@ -91,13 +96,25 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
     subject: "Ẹ̀rí — do you want to tell him yourself?",
   });
 
-  return { id: event.id, windowExpiresAt };
+  return { id: event.id, windowExpiresAt, state: "PENDING" };
+}
+
+/** Until when it went on. Only ever later, and never past his answer: what follows that is another event. */
+async function wentOn(event: RecordedEvent & { resolvedAt: Date | null }, until?: Date): Promise<RecordedEvent> {
+  if (until) {
+    const lastSeenAt = new Date(Math.min(until.getTime(), (event.resolvedAt ?? new Date()).getTime()));
+    await prisma.event.updateMany({
+      where: { id: event.id, occurredAt: { lt: lastSeenAt }, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: lastSeenAt } }] },
+      data: { lastSeenAt },
+    });
+  }
+  return { id: event.id, windowExpiresAt: event.windowExpiresAt, state: event.state };
 }
 
 function eventByKey(deviceId: string, eventKey: string) {
   return prisma.event.findUnique({
     where: { deviceId_eventKey: { deviceId, eventKey } },
-    select: { id: true, windowExpiresAt: true },
+    select: { id: true, windowExpiresAt: true, state: true, resolvedAt: true },
   });
 }
 
@@ -173,6 +190,7 @@ export async function resolveBySubject(input: {
       state: transition.state,
       category: event.category,
       occurredAt: event.occurredAt,
+      lastSeenAt: event.lastSeenAt,
       zone: zoneOf(event.covenant.subject),
       disclosureNote: note,
     });
@@ -236,6 +254,7 @@ export async function lapseExpiredEvents(now = new Date()): Promise<number> {
         state: "LAPSED",
         category: event.category,
         occurredAt: event.occurredAt,
+        lastSeenAt: event.lastSeenAt,
         zone: zoneOf(event.covenant.subject),
       });
       return { claimed: true as const, delivery };

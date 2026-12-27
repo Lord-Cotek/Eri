@@ -29,6 +29,8 @@ type Props = {
   category: EventCategory;
   /** When it was flagged, already written out on his own clock. */
   clock: string;
+  /** "It went on for 14 minutes.", when it did. */
+  wentOn?: string | null;
   windowExpiresAt: string;
   allyName: string;
   /** Open with the false-positive form showing, for a man who came for that. */
@@ -137,7 +139,7 @@ function SubmitButton({
   );
 }
 
-export function PendingEventCard({ eventId, category, clock, windowExpiresAt, allyName, contesting = false }: Props) {
+export function PendingEventCard({ eventId, category, clock, wentOn, windowExpiresAt, allyName, contesting = false }: Props) {
   const { text, expired } = useCountdown(eventId, windowExpiresAt);
   const [note, setNote] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -317,7 +319,7 @@ export function PendingEventCard({ eventId, category, clock, windowExpiresAt, al
       <h2 className="mt-5 font-serif text-3xl">Do you want to tell him yourself?</h2>
 
       <p className="mt-4 text-sm text-muted">
-        {EVENT_CATEGORY_LABELS[category]} at {clock}. Nothing has been sent to {allyName}.
+        {EVENT_CATEGORY_LABELS[category]} at {clock}. {wentOn ? `${wentOn} ` : ""}Nothing has been sent to {allyName}.
         {" He will not know unless you tell him, or the window lapses."}
       </p>
 

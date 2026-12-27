@@ -142,7 +142,32 @@ export type WeekRhythm = {
   silenceHours: number;
   /** Hours a device checked in and could not look. Not silence, and not quiet. */
   unseenHours: number;
+  /** Minutes the phone was in use while Ẹ̀rí was switched off, as the phone counted them. */
+  offMinutes: number;
+  /** Minutes on screens that hid themselves: private tabs, and bank apps too. */
+  hiddenMinutes: number;
+  /** How often the app itself was stopped in the phone's settings. */
+  timesStopped: number;
 };
+
+const minutes = (n: number) => `${n} minute${n === 1 ? "" : "s"}`;
+
+/** What the phone said about itself. The same sentences for the page and for the question. */
+function gapsOf(rhythm: WeekRhythm): string[] {
+  const parts: string[] = [];
+  if (rhythm.offMinutes > 0) {
+    parts.push(`Ẹ̀rí was switched off while his phone was in use, for ${minutes(rhythm.offMinutes)} in all.`);
+  }
+  if (rhythm.timesStopped > 0) {
+    parts.push(`The app was stopped in his phone's settings ${rhythm.timesStopped === 1 ? "once" : `${rhythm.timesStopped} times`}.`);
+  }
+  if (rhythm.hiddenMinutes > 0) {
+    parts.push(
+      `His phone was used for ${minutes(rhythm.hiddenMinutes)} on screens that hide themselves. A private browser tab does that, and so do bank apps and some films.`,
+    );
+  }
+  return parts;
+}
 
 const UNSEEN = (hours: number) => `For ${hours} hours his device was checking in and could not see the screen.`;
 
@@ -159,6 +184,7 @@ export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> 
     `Consecutive days of honest disclosure: ${rhythm.disclosureStreakDays}.`,
     rhythm.silenceHours > 0 ? `His device was silent for ${rhythm.silenceHours} hours.` : null,
     rhythm.unseenHours > 0 ? UNSEEN(rhythm.unseenHours) : null,
+    ...gapsOf(rhythm),
     "",
     "Write the one question he should bring this week.",
   ]
@@ -268,6 +294,7 @@ export function plainWeekSummary(rhythm: WeekRhythm): string {
       "No events this week.",
       rhythm.silenceHours > 0 ? `His device was silent for ${rhythm.silenceHours} hours.` : null,
       rhythm.unseenHours > 0 ? UNSEEN(rhythm.unseenHours) : null,
+      ...gapsOf(rhythm),
     ]
       .filter(Boolean)
       .join(" ");
@@ -287,6 +314,7 @@ export function plainWeekSummary(rhythm: WeekRhythm): string {
     parts.push(`His device was silent for ${rhythm.silenceHours} hours.`);
   }
   if (rhythm.unseenHours > 0) parts.push(UNSEEN(rhythm.unseenHours));
+  parts.push(...gapsOf(rhythm));
   return parts.join(" ");
 }
 

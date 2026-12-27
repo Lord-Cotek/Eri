@@ -40,6 +40,19 @@ export type EventState = (typeof EVENT_STATES)[number];
  * These drive the *pre-emptive* nudge to the subject. They are never shown to
  * the ally individually; only aggregate rhythm reaches him.
  */
+/**
+ * Why a phone in use was not seen.
+ *
+ *   OFF      the permission is switched off in the phone's settings
+ *   STOPPED  the app was stopped there, and nothing of it ran until he opened it
+ *   BLOCKED  it is on, and the phone gives it nothing to look at
+ *   HIDDEN   it looked, and the app on the screen had hidden itself
+ *
+ * A kind and a length of time. There is no field for what was open.
+ */
+export const GAP_REASONS = ["OFF", "STOPPED", "BLOCKED", "HIDDEN"] as const;
+export type GapReason = (typeof GAP_REASONS)[number];
+
 export const ANTECEDENT_KINDS = [
   "LATE_HOUR",
   "LONG_IDLE_UNLOCK",

@@ -58,7 +58,7 @@ KOTLIN=apps/android-sentinel/app/src/main/kotlin/app/cotek/eri
 echo "→ $KOTLIN/Envelope.kt (every message the phone can send)"
 # The phone may say these words and no others. A new one has to be added here,
 # by hand, by somebody who has read docs/PRIVACY-INVARIANTS.md.
-ALLOWED='v|kind|nonce|sentAt|pairingCode|publicKey|platform|label|sentinelVersion|classifierVersion|osVersion|deviceId|occurredAt|category|confidence|eventKey|watching|antecedent|gapKey|gapReason|gapStartedAt|gapUsedMinutes|gapEndedAt'
+ALLOWED='v|kind|nonce|sentAt|pairingCode|publicKey|platform|label|sentinelVersion|classifierVersion|osVersion|deviceId|occurredAt|category|confidence|eventKey|watching|antecedent|lastSeenAt|gapKey|gapReason|gapStartedAt|gapUsedMinutes|gapEndedAt'
 FIELDS=$(grep -oE '(put\("[A-Za-z]+"|"[A-Za-z]+" to )' "$KOTLIN/Envelope.kt" | grep -oE '"[A-Za-z]+"' | tr -d '"' | sort -u)
 if HITS=$(printf '%s\n' "$FIELDS" | grep -vxE "$ALLOWED"); then
   echo "$HITS" | sed 's/^/    not allowed: /'

@@ -51,7 +51,8 @@ class Store(context: Context) {
         get() = prefs.getLong("exitSeen", 0)
         set(value) = put { putLong("exitSeen", value) }
 
-    var lastFlagAt: Long
+    /** When something explicit was last on the screen, so that a restart does not ask him twice. */
+    var lastSeenAt: Long
         get() = prefs.getLong("lastFlagAt", 0)
         set(value) = put { putLong("lastFlagAt", value) }
 
@@ -90,7 +91,21 @@ class Store(context: Context) {
         save("queue", kept + item)
     }
 
-    fun dequeue(key: String) = synchronized(LOCK) { save("queue", list("queue").filter { it.getString("key") != key }) }
+    /**
+     * The event is still going on. If it waits to be sent, that is added to it.
+     * If not, it is sent again with the same key, once, and with the newest time.
+     */
+    fun goesOn(key: String, until: Long) = synchronized(LOCK) {
+        val window = list("windows").firstOrNull { it.getString("key") == key } ?: return@synchronized
+        val items = list("queue")
+        val waiting = items.firstOrNull { it.getString("kind") == "event" && it.getString("key") == key }
+        val item = (waiting ?: JSONObject().put("kind", "event").put("key", key).put("at", window.getLong("at"))
+            .put("category", "EXPLICIT_IMAGE").put("confidence", window.optDouble("confidence", Judge.THRESHOLD))).put("until", until)
+        save("queue", if (waiting == null) items + item else items.map { if (it.getString("key") == key && it.getString("kind") == "event") item else it })
+    }
+
+    /** Exactly this one: if it was added to while it was being sent, the newer one still has to go. */
+    fun dequeue(item: JSONObject) = synchronized(LOCK) { save("queue", list("queue").filter { it.toString() != item.toString() }) }
 
     /* Windows he can still answer. The server decides how they end, not this. */
 
@@ -100,7 +115,28 @@ class Store(context: Context) {
         save("windows", list("windows").filter { it.getString("key") != window.getString("key") } + window)
     }
 
-    fun dropWindow(key: String) = synchronized(LOCK) { save("windows", list("windows").filter { it.getString("key") != key }) }
+    fun dropWindow(key: String) = synchronized(LOCK) {
+        val before = list("windows")
+        val gone = before.firstOrNull { it.getString("key") == key }
+        if (gone != null) save("windows", before - gone)
+        // Dropped while it was open means that he has answered it.
+        if (gone != null && key == goingOn && gone.getLong("expires") > System.currentTimeMillis()) answeredAt = System.currentTimeMillis()
+    }
+
+    /** The last event, while it may still be going on. */
+    var goingOn: String
+        get() = prefs.getString("goingOn", "") ?: ""
+        set(value) = put { putString("goingOn", value).putLong("answeredAt", 0).putBoolean("mistake", false) }
+
+    /** When this phone heard that he has answered it. 0 while he has not. */
+    var answeredAt: Long
+        get() = prefs.getLong("answeredAt", 0)
+        private set(value) = put { putLong("answeredAt", value) }
+
+    /** He says that it was a false positive. */
+    var mistake: Boolean
+        get() = prefs.getBoolean("mistake", false)
+        set(value) = put { putBoolean("mistake", value) }
 
     /* Time in use that it did not see. Only what has been counted long enough is ever sent. */
 

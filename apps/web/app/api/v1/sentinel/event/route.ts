@@ -38,7 +38,7 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
   });
   if (!auth.ok) return auth.response;
 
-  const { id, windowExpiresAt } = await recordEvent({
+  const { id, windowExpiresAt, state } = await recordEvent({
     deviceId: auth.device.id,
     covenantId: auth.device.covenantId,
     subjectId: auth.device.subjectId,
@@ -50,11 +50,12 @@ export const POST = sentinelRoute(async (request: NextRequest) => {
     nonce: envelope.nonce,
     signature,
     eventKey: envelope.eventKey,
+    lastSeenAt: envelope.lastSeenAt ? new Date(envelope.lastSeenAt) : undefined,
   });
 
   return NextResponse.json({
     eventId: id,
-    state: "PENDING",
+    state,
     windowExpiresAt: windowExpiresAt.toISOString(),
   });
 });

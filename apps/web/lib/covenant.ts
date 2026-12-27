@@ -30,7 +30,7 @@ import { siteUrl } from "@/lib/env";
  * against the version he read, and a later revision is never applied to him
  * retroactively.
  */
-export const TERMS_VERSION = "2026-12-28";
+export const TERMS_VERSION = "2026-12-29";
 
 const INVITE_TTL_MS = 7 * 86_400_000;
 const PAIRING_TTL_MS = 15 * 60_000;
@@ -316,6 +316,10 @@ export async function revokeCovenant(input: { covenantId: string; actorId: strin
       where: { device: { covenantId: covenant.id }, endedAt: null },
       data: { endedAt: now },
     });
+    await tx.gap.updateMany({
+      where: { device: { covenantId: covenant.id }, endedAt: null },
+      data: { endedAt: now },
+    });
 
     const other = isSubject ? covenant.ally : covenant.subject;
     if (!other) return null;
@@ -365,6 +369,7 @@ export async function retireDevice(input: { deviceId: string; subjectId: string 
 
     // It has stopped being expected, so it has stopped being silent.
     await tx.silence.updateMany({ where: { deviceId: device.id, endedAt: null }, data: { endedAt: now } });
+    await tx.gap.updateMany({ where: { deviceId: device.id, endedAt: null }, data: { endedAt: now } });
 
     if (device.covenant.status !== "ACTIVE" || !device.covenant.allyId) return null;
     const remaining = await tx.device.count({

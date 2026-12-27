@@ -8,6 +8,7 @@ import { RhythmChart } from "@/components/RhythmChart";
 import { Shell } from "@/components/Shell";
 import { TimeZoneSync } from "@/components/TimeZoneSync";
 import { Button, Card, Eyebrow, Notice, StatCard } from "@/components/ui";
+import { gapLine } from "@/lib/gap-lines";
 import { currentUserId } from "@/lib/auth";
 import { allyCovenants, declinedInvite, displayName, endedCovenant, inviteUrl, subjectCovenant } from "@/lib/covenant";
 import { namePattern } from "@/lib/elerii";
@@ -17,10 +18,11 @@ import {
   disclosureStreakDays,
   justResolvedEvent,
   openSilences,
+  recentGaps,
   pendingEvents,
   recentAntecedents,
 } from "@/lib/queries";
-import { clockTime, dayAndTime, longDate, zoneOf } from "@/lib/time";
+import { clockTime, dayAndTime, longDate, zoneOf, wentOnFor } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
 export const metadata: Metadata = { title: "You", robots: { index: false } };
@@ -171,7 +173,7 @@ export default async function SubjectPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [pending, justResolved, rhythm, streak, antecedents, summary, silences] = await Promise.all([
+  const [pending, justResolved, rhythm, streak, antecedents, summary, silences, gaps] = await Promise.all([
     pendingEvents(covenant.id),
     justResolvedEvent(covenant.id),
     disclosureRhythm(covenant.id, zone),
@@ -179,6 +181,7 @@ export default async function SubjectPage({ searchParams }: { searchParams: Prom
     recentAntecedents(userId),
     antecedentSummary(userId, zone),
     openSilences(covenant.id),
+    recentGaps(covenant.id),
   ]);
 
   // The pattern is named only when there is something to name, and only ever
@@ -207,6 +210,7 @@ export default async function SubjectPage({ searchParams }: { searchParams: Prom
                 eventId={event.id}
                 category={event.category}
                 clock={clockTime(event.occurredAt, zone)}
+                wentOn={wentOnFor(event)}
                 windowExpiresAt={event.windowExpiresAt.toISOString()}
                 allyName={allyName}
                 contesting={contest === event.id}
@@ -261,6 +265,19 @@ export default async function SubjectPage({ searchParams }: { searchParams: Prom
                 </p>
               ))}
             </Notice>
+          </section>
+        )}
+
+        {gaps.length > 0 && (
+          <section>
+            <Eyebrow>What {allyName} was told about gaps</Eyebrow>
+            <div className="mt-4 space-y-3">
+              {gaps.map((gap) => (
+                <Notice key={gap.id} tone={gap.endedAt ? "steel" : "alert"}>
+                  {gapLine(gap, gap.device.label, zone)}
+                </Notice>
+              ))}
+            </div>
           </section>
         )}
 

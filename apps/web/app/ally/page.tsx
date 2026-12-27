@@ -8,8 +8,9 @@ import { StillHereButton } from "@/components/StillHereButton";
 import { Card, Eyebrow, Notice, TONE_TEXT, type Tone } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
 import { allyCovenants, displayName } from "@/lib/covenant";
-import { allyTimeline, coverageFor, latestDigest, openSilences } from "@/lib/queries";
-import { dayAndTime, longDate, zoneOf } from "@/lib/time";
+import { allyTimeline, coverageFor, latestDigest, openSilences, recentGaps } from "@/lib/queries";
+import { gapLine } from "@/lib/gap-lines";
+import { dayAndTime, longDate, wentOnFor, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
 export const metadata: Metadata = { title: "Ally", robots: { index: false } };
@@ -87,11 +88,12 @@ export default async function AllyPage(props: { searchParams: Promise<{ with?: s
     );
   }
 
-  const [digest, timeline, silences, coverage] = await Promise.all([
+  const [digest, timeline, silences, coverage, gaps] = await Promise.all([
     latestDigest(covenant.id, userId),
     allyTimeline(covenant.id, userId),
     openSilences(covenant.id),
     coverageFor(covenant.id),
+    recentGaps(covenant.id),
   ]);
 
   return (
@@ -164,6 +166,24 @@ export default async function AllyPage(props: { searchParams: Promise<{ with?: s
           </section>
         )}
 
+        {/* ── Gaps. What the phone itself counted. ─────────────────── */}
+        {gaps.length > 0 && (
+          <section>
+            <Eyebrow>When it could not see</Eyebrow>
+            <div className="mt-4 space-y-3">
+              {gaps.map((gap) => (
+                <Notice key={gap.id} tone={gap.endedAt ? "steel" : "alert"}>
+                  {gapLine(gap, gap.device.label, zone)}
+                </Notice>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted">
+              The last seven days. It never says what was open, because Ẹ̀rí does not know. A locked phone and a night
+              do not count.
+            </p>
+          </section>
+        )}
+
         {/* ── The timeline. Resolved events only. ──────────────────── */}
         <section>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -210,6 +230,8 @@ export default async function AllyPage(props: { searchParams: Promise<{ with?: s
                   <p className="mt-2 text-xs uppercase tracking-[0.15em] text-muted">
                     {EVENT_CATEGORY_LABELS[entry.category]}
                   </p>
+
+                  {wentOnFor(entry) && <p className="mt-2 text-xs text-muted">{wentOnFor(entry)}</p>}
 
                   {entry.disclosureNote && (
                     <p className="mt-4 border-l-2 border-sage/40 pl-4 text-sm text-ink">

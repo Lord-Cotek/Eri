@@ -77,6 +77,12 @@ export function humanDuration(ms: number): string {
   return minutes === 0 ? h : `${h} ${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
+/** "It went on for 14 minutes.", or nothing if it did not go on for one. */
+export function wentOnFor(event: { occurredAt: Date; lastSeenAt: Date | null }): string | null {
+  const ms = event.lastSeenAt ? event.lastSeenAt.getTime() - event.occurredAt.getTime() : 0;
+  return ms < 60_000 ? null : `It went on for ${humanDuration(ms)}.`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Calendar days                                                       */
 /* ------------------------------------------------------------------ */

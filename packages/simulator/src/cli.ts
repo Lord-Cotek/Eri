@@ -20,6 +20,8 @@ import {
   type AntecedentKind,
   type EventCategory,
 } from "@eri/protocol";
+import { randomUUID } from "node:crypto";
+import type { GapReason } from "@eri/protocol";
 import { SentinelClient, ProtocolRequestError } from "@eri/protocol/client";
 import { generateDeviceKeyPair } from "@eri/protocol/signing";
 
@@ -129,9 +131,10 @@ async function cmdFire(flags: Record<string, string | true>): Promise<void> {
   const category = parseCategory(str(flags, "category") ?? "EXPLICIT_IMAGE");
   const at = str(flags, "at");
   const occurredAt = at ? parseWallClock(at) : new Date();
+  const until = str(flags, "until");
   const confidence = num(flags, "confidence") ?? 0.82;
 
-  const response = await clientFor(device).event({ category, confidence, occurredAt, eventKey: str(flags, "key") });
+  const response = await clientFor(device).event({ category, confidence, occurredAt, eventKey: str(flags, "key"), lastSeenAt: until ? new Date(until) : undefined });
 
   say(`Fired ${bold(category)} at ${occurredAt.toISOString()}`);
   say(`Event ${response.eventId} is PENDING until ${response.windowExpiresAt}`);
@@ -164,7 +167,18 @@ async function cmdHeartbeat(flags: Record<string, string | true>): Promise<void>
   const device = loadDevice(name);
   // --cannot-see is a phone that is there and has not been allowed to look.
   const watching = bool(flags, "cannot-see") ? false : bool(flags, "can-see") ? true : undefined;
-  const response = await clientFor(device).heartbeat({ watching });
+  // --gap OFF --key K --from <iso> --used 4 [--until <iso>]: time in use that was not seen.
+  const reason = str(flags, "gap");
+  const gap = reason
+    ? {
+        gapKey: str(flags, "key") ?? randomUUID(),
+        gapReason: reason as GapReason,
+        gapStartedAt: str(flags, "from") ?? new Date().toISOString(),
+        gapUsedMinutes: Number(str(flags, "used") ?? 1),
+        ...(str(flags, "until") ? { gapEndedAt: str(flags, "until") } : {}),
+      }
+    : {};
+  const response = await clientFor(device).heartbeat({ watching, ...gap });
   patchDevice(name, {
     graceWindowMinutes: response.graceWindowMinutes,
     heartbeatIntervalMinutes: response.heartbeatIntervalMinutes,
@@ -328,9 +342,10 @@ const HELP = `
 
   eri-sim register --pairing-code ABC123 [--base-url URL] [--label "iPhone"] [--device NAME]
   eri-sim run --profile realistic [--speed 60] [--device NAME]
-  eri-sim fire --category EXPLICIT_IMAGE [--at 01:14] [--confidence 0.82]
+  eri-sim fire --category EXPLICIT_IMAGE [--at 01:14] [--confidence 0.82] [--key K [--until ISO]]
   eri-sim antecedent --kind LATE_HOUR [--at 01:14]
   eri-sim heartbeat [--cannot-see | --can-see]
+  eri-sim heartbeat --gap OFF --key K --from ISO --used 4 [--until ISO]
   eri-sim go-dark --for 8h
   eri-sim come-back
   eri-sim status

@@ -9,7 +9,7 @@
      never applied retroactively.
 -->
 
-**Version 2026-12-28**
+**Version 2026-12-29**
 
 # The covenant
 
@@ -42,7 +42,8 @@ You are agreeing to be told things. That is most of it, and it is more than it
 sounds.
 
 You will be told when an event was disclosed, when a window lapsed, when a
-device stops reporting, and when one is reporting but cannot see. You will get one question a week to bring him. You will
+device stops reporting, and when one was in use and Ẹ̀rí could not see it. You will
+get one question a week to bring him. You will
 never be shown what he saw, because nobody has it — not us, not the server, and
 not you.
 
@@ -61,6 +62,10 @@ choices. You are a man who agreed to know, and to stay.
   judges it on the phone, and throws it away at once. The picture may hold
   anything that was on the screen at that moment, his messages included. It is
   never saved, and it never leaves the phone.
+- He allows this once, through Android's accessibility permission. That
+  permission can also let an app read the words on a screen, follow what is
+  typed and press buttons. Ẹ̀rí asks Android for pictures only, so Android
+  refuses it the rest.
 - When it flags something, it sends a coarse category, the time, a confidence
   number and a classifier version. That is the whole message.
 - The subject is notified. The ally is not, and will not be, until the window
@@ -68,8 +73,15 @@ choices. You are a man who agreed to know, and to stay.
 - If the subject discloses, the ally is told he came forward himself.
 - If the window lapses, the ally is told an event was not disclosed.
 - If the subject's device stops reporting, the ally is told it went quiet.
-- If the device is reporting but has not been allowed to look at the screen, the
-  ally is told that too.
+- If Ẹ̀rí is switched off on his Android phone while the phone is in use, the ally
+  is told within minutes, when the phone has a connection. He is told again when
+  it is on, with how long it was off and how much of that the phone was in use.
+- The ally is told in the same way if the app was stopped in the phone's
+  settings, if the phone gave it nothing to look at, and if the phone was used
+  for ten minutes or more on screens that hide themselves, such as a private
+  browser tab. Bank apps, passwords and some films hide themselves too.
+- He is never told which app or page was open, because Ẹ̀rí does not know. A
+  locked phone, a night and a restart are not reported.
 
 ## What the software does not do
 
@@ -92,7 +104,8 @@ number, a classifier version, which device, what state it ended in, and — if
 the subject wrote one — the note he chose to write.
 
 For each device: its label, its software versions, when it last reported, and
-since when it has not been able to look, if it has not.
+since when it has not been able to look, if it has not. For each gap: which of
+those kinds it was, when it began and ended, and the minutes of use in it.
 
 Nothing about what was on a screen. If the database were stolen in full, the worst a reader could
 learn is that an event of some category occurred at some time and whether it

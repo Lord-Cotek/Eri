@@ -14,6 +14,7 @@ import { Card, Eyebrow, TONE_TEXT, type Tone } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
 import { allyCovenants, displayName, subjectCovenant } from "@/lib/covenant";
 import { devicesFor } from "@/lib/queries";
+import { gapLine } from "@/lib/gap-lines";
 import { dayAndTime, humanDuration, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
@@ -81,7 +82,13 @@ export default async function DevicesPage() {
               {devices.map((device) => {
                 const heartbeat = heartbeatState(device.platform, device.lastHeartbeatAt, device.registeredAt);
                 const blind = device.notWatchingSince !== null && heartbeat.label === "Reporting";
-                const state = blind ? { label: "Cannot see", tone: "amber" as const } : heartbeat;
+                const gap = heartbeat.label === "Reporting" ? device.gaps[0] : undefined;
+                const state =
+                  gap?.reason === "OFF"
+                    ? { label: "Switched off", tone: "alert" as const }
+                    : blind || gap
+                      ? { label: "Cannot see", tone: "amber" as const }
+                      : heartbeat;
                 const capability = PLATFORM_CAPABILITIES[device.platform];
                 const since = Date.now() - (device.lastHeartbeatAt ?? device.registeredAt).getTime();
                 return (
@@ -116,6 +123,12 @@ export default async function DevicesPage() {
                         this phone and let it look again. After {alertAfterHours(device.platform)} hours, {allyName} is told.
                       </p>
                     )}
+
+                    {device.gaps.map((open) => (
+                      <p key={open.id} className="mt-3 border-l-2 border-amber/40 pl-4 text-xs text-amber">
+                        {gapLine(open, device.label, zone)} {allyName} has been told.
+                      </p>
+                    ))}
 
                     {device.silences
                       .filter((silence) => silence.kind === "QUIET")

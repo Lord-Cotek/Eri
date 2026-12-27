@@ -23,12 +23,19 @@ import {
   type DevicePlatform,
   type EventCategory,
   type EventResponse,
+  type HeartbeatRequest,
   type HeartbeatResponse,
   type ProtocolErrorCode,
   type RegisterResponse,
 } from "./index.js";
 import { signEnvelope } from "./signing.js";
 import type { JsonValue } from "./canonical.js";
+
+/** What a heartbeat may say about time in use that was not seen. */
+export type GapFields = Pick<
+  HeartbeatRequest,
+  "gapKey" | "gapReason" | "gapStartedAt" | "gapUsedMinutes" | "gapEndedAt"
+>;
 
 export class ProtocolRequestError extends Error {
   constructor(
@@ -139,6 +146,7 @@ export class SentinelClient {
     occurredAt: Date;
     /** The same on every retry of one event, so it is counted once. */
     eventKey?: string;
+    lastSeenAt?: Date;
   }): Promise<EventResponse> {
     return this.post(
       "/api/v1/sentinel/event",
@@ -151,12 +159,13 @@ export class SentinelClient {
         confidence: input.confidence,
         classifierVersion: this.opts.classifierVersion,
         ...(input.eventKey ? { eventKey: input.eventKey } : {}),
+        ...(input.lastSeenAt ? { lastSeenAt: input.lastSeenAt.toISOString() } : {}),
       },
       eventResponse,
     );
   }
 
-  async heartbeat(input: { watching?: boolean } = {}): Promise<HeartbeatResponse> {
+  async heartbeat(input: { watching?: boolean } & Partial<GapFields> = {}): Promise<HeartbeatResponse> {
     return this.post(
       "/api/v1/sentinel/heartbeat",
       {
@@ -165,7 +174,7 @@ export class SentinelClient {
         deviceId: this.requireDeviceId(),
         sentinelVersion: this.opts.sentinelVersion,
         classifierVersion: this.opts.classifierVersion,
-        ...(input.watching === undefined ? {} : { watching: input.watching }),
+        ...(Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as Record<string, JsonValue>),
       },
       heartbeatResponse,
     );

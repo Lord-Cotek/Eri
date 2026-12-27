@@ -24,37 +24,51 @@ fun main(args: Array<String>) {
     if (args.firstOrNull() == "regions") return regions(args.drop(1))
 
     println("Judge")
-    val grace = 30 * MIN
     val t = at(12, 0)
     Judge().let {
-        check("one look is not enough", it.see(t, 0.99, grace) == Judge.Verdict.LOOK_AGAIN)
-        check("a second one soon after is", it.see(t + 2_000, 0.99, grace) == Judge.Verdict.FLAG)
-        check("the same sitting is one event", it.see(t + 4_000, 0.99, grace) == Judge.Verdict.NOTHING)
+        check("one look is not enough", it.see(t, 0.99, false) == Judge.Verdict.LOOK_AGAIN)
+        check("a second one soon after is", it.see(t + 2_000, 0.99, false) == Judge.Verdict.FLAG)
+        check("he keeps watching: the same event goes on", it.see(t + 4_000, 0.99, true) == Judge.Verdict.GOES_ON)
     }
     Judge().let {
-        it.see(t, 0.75, grace)
-        check("two looks far apart are not one event", it.see(t + 31_000, 0.75, grace) == Judge.Verdict.LOOK_AGAIN)
+        it.see(t, 0.75, false)
+        check("two looks far apart are not one event", it.see(t + 31_000, 0.75, false) == Judge.Verdict.LOOK_AGAIN)
     }
     Judge().let {
-        it.see(t, 0.75, grace); it.see(t + 4_000, 0.1, grace)
-        check("two of them down one page are", it.see(t + 12_000, 0.75, grace) == Judge.Verdict.FLAG)
+        it.see(t, 0.75, false); it.see(t + 4_000, 0.1, false)
+        check("two of them down one page are", it.see(t + 12_000, 0.75, false) == Judge.Verdict.FLAG)
     }
     Judge().let {
-        check("below the line is nothing", it.see(t, 0.69, grace) == Judge.Verdict.NOTHING)
-        check("and does not count as the first of two", it.see(t + 2_000, 0.7, grace) == Judge.Verdict.LOOK_AGAIN)
+        check("below the line is nothing", it.see(t, 0.69, false) == Judge.Verdict.NOTHING)
+        check("and does not count as the first of two", it.see(t + 2_000, 0.7, false) == Judge.Verdict.LOOK_AGAIN)
     }
     Judge().let { judge ->
-        val flags = (0L until 45 * MIN step 9_000L).count { judge.see(t + it, 0.9, grace) == Judge.Verdict.FLAG }
-        check("still going when his window has run out is a new event", flags == 2)
+        val all = (0L until 30 * MIN step 4_000L).map { judge.see(t + it, 0.9, open = it > 4_000) }
+        check("half an hour of it is one event", all.count { it == Judge.Verdict.FLAG } == 1)
+        check("still going when his window has run out is a new event", judge.see(t + 30 * MIN, 0.9, open = false) == Judge.Verdict.FLAG)
+        check("still going after he has answered is a new event", judge.see(t + 30 * MIN + 4_000, 0.9, open = false) == Judge.Verdict.FLAG)
     }
     Judge().let {
-        it.see(t, 0.9, grace); it.see(t + 2_000, 0.9, grace)
-        it.see(t + 11 * MIN, 0.9, grace)
-        check("a new sitting is a new event", it.see(t + 11 * MIN + 2_000, 0.9, grace) == Judge.Verdict.FLAG)
+        it.see(t, 0.9, false); it.see(t + 2_000, 0.9, false)
+        it.see(t + 2 * MIN - 4_000, 0.9, true)
+        check("a break of less than two minutes is the same event", it.see(t + 2 * MIN, 0.9, true) == Judge.Verdict.GOES_ON)
+        it.see(t + 4 * MIN + 1_000, 0.9, true)
+        check("two minutes without, and the next is a new event", it.see(t + 4 * MIN + 3_000, 0.9, true) == Judge.Verdict.FLAG)
     }
-    Judge(lastFlagAt = t).let {
-        it.see(t + 2 * MIN, 0.9, grace)
-        check("a restart does not ask him twice", it.see(t + 2 * MIN + 2_000, 0.9, grace) == Judge.Verdict.NOTHING)
+    Judge(lastSeen = t).let {
+        it.see(t + MIN, 0.9, true)
+        check("a restart does not ask him twice", it.see(t + MIN + 2_000, 0.9, true) == Judge.Verdict.GOES_ON)
+    }
+    Again().let {
+        val picture = IntArray(512) { i -> i % 200 }
+        val nearly = IntArray(512) { i -> i % 200 + 3 }
+        val other = IntArray(512) { i -> (i * 37) % 200 }
+        it.remember(picture)
+        check("back from answering to the same picture is not a new event", it.excused(nearly, t + MIN, t, mistake = false))
+        check("staying on it for two minutes more is", !it.excused(nearly, t + 2 * MIN + 1, t, mistake = false))
+        check("another picture is, at once", !it.excused(other, t + 1_000, t, mistake = false))
+        check("the picture he called a mistake is not flagged again", it.excused(nearly, t + 60 * MIN, t, mistake = true))
+        check("without an answer nothing is excused", !it.excused(nearly, t, 0L, mistake = false))
     }
 
     println("Finding the pictures on a screen")
@@ -139,6 +153,7 @@ fun main(args: Array<String>) {
     println("Messages")
     val event = Envelope.event(t, "d", t, "EXPLICIT_IMAGE", 0.8149, "k")
     check("an event says these things and no others", event.keys == setOf("v", "kind", "nonce", "sentAt", "deviceId", "occurredAt", "category", "confidence", "classifierVersion", "eventKey"))
+    check("and one that went on says until when", (Envelope.event(t, "d", t, "EXPLICIT_IMAGE", 0.9, "k", t + 60_000).keys - event.keys) == setOf("lastSeenAt"))
     check("no two messages share a nonce", (1..1000).map { Envelope.heartbeat(t, "d", true, "16")["nonce"] }.toSet().size == 1000)
     check("times are UTC", Envelope.instant(at(1, 14)) == "2026-12-27T01:14:00.000Z")
 

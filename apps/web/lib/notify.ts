@@ -19,11 +19,11 @@
 import "server-only";
 
 import type { NotificationKind, Prisma } from "@prisma/client";
-import { ALLY_OUTCOME_COPY, EVENT_CATEGORY_LABELS, type EventCategory, type EventState } from "@eri/protocol";
+import { ALLY_OUTCOME_COPY, EVENT_CATEGORY_LABELS, type EventCategory, type EventState, type GapReason } from "@eri/protocol";
 
 import { sendMail } from "@/lib/mailer";
 import { prisma } from "@/lib/prisma";
-import { clockTime, humanDuration, longDate } from "@/lib/time";
+import { clockTime, dayAndTime, humanDuration, longDate, wentOnFor } from "@/lib/time";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -112,6 +112,17 @@ export async function notify(input: NotifyInput): Promise<boolean> {
 /* Templates — the complete set of things Ẹ̀rí ever says                */
 /* ------------------------------------------------------------------ */
 
+export type GapFacts = {
+  reason: GapReason;
+  startedAt: Date;
+  endedAt: Date | null;
+  usedMinutes: number | null;
+  /** Whether the ally has already heard of this one. */
+  toldBefore: boolean;
+};
+
+const minutesOf = (minutes: number) => humanDuration(Math.max(1, minutes) * 60_000);
+
 export const COPY = {
   /** To the SUBJECT, and nobody else, the moment an event lands. */
   eventPending(occurredAt: Date, windowMinutes: number, zone: string): string {
@@ -130,11 +141,14 @@ export const COPY = {
     category: EventCategory,
     occurredAt: Date,
     zone: string,
+    lastSeenAt?: Date | null,
   ): string {
+    const lasted = wentOnFor({ occurredAt, lastSeenAt: lastSeenAt ?? null });
     return [
       ALLY_OUTCOME_COPY[state],
       "",
       `${EVENT_CATEGORY_LABELS[category]} — ${clockTime(occurredAt, zone)}, ${longDate(occurredAt, zone)}.`,
+      ...(lasted ? [lasted] : []),
     ].join("\n");
   },
 
@@ -143,6 +157,107 @@ export const COPY = {
     return observation;
   },
 
+  /**
+   * To the ALLY, when the phone says that it was in use and was not seen.
+   *
+   * Once while it lasts and once when it is over, or only the second if the phone
+   * could not say so before. Plain about what Ẹ̀rí does not know: there are
+   * ordinary reasons, and he is the one to ask.
+   */
+  gap(gap: GapFacts, deviceLabel: string, now: Date, zone: string): { subject: string; body: string } {
+    // On his clock, and with the day only when it is not today's.
+    const at = (date: Date) =>
+      longDate(date, zone) === longDate(now, zone) ? clockTime(date, zone) : dayAndTime(date, zone);
+    const used = minutesOf(gap.usedMinutes ?? 0);
+    const from = at(gap.startedAt);
+
+    if (!gap.endedAt) {
+      switch (gap.reason) {
+        case "OFF":
+          return {
+            subject: "Ẹ̀rí — it is switched off",
+            body: [
+              `Ẹ̀rí has been switched off on ${deviceLabel} since ${from}, and the phone is in use.`,
+              "",
+              "It sees nothing until it is on again. It is a switch in the phone's settings. There can be an ordinary reason: some bank apps do not open while it is on.",
+              "You will be told when it is on again, and how long it was off.",
+            ].join("\n"),
+          };
+        case "STOPPED":
+          return {
+            subject: "Ẹ̀rí — it was stopped",
+            body: [
+              `Ẹ̀rí was stopped on ${deviceLabel} at ${from}. It has been opened since, and it cannot see the screen yet.`,
+              "",
+              "An app is stopped in the phone's settings. While it is stopped nothing of it runs, so it cannot say whether the phone was in use.",
+              "You will be told when it can see again.",
+            ].join("\n"),
+          };
+        case "BLOCKED":
+          return {
+            subject: "Ẹ̀rí — it cannot see",
+            body: [
+              `Ẹ̀rí is switched on on ${deviceLabel}, but the phone has given it nothing to look at since ${from}.`,
+              "",
+              "That is most likely a fault in the phone or in Ẹ̀rí, and not something he did. Turning the phone off and on again may mend it.",
+            ].join("\n"),
+          };
+        case "HIDDEN":
+          return {
+            subject: "Ẹ̀rí — a hidden screen",
+            body: [
+              `${deviceLabel} has been used for ${used} on screens that hide themselves from Ẹ̀rí, since ${from}.`,
+              "",
+              "A private browser tab does that. So do bank apps, passwords and some films. Ẹ̀rí cannot tell which.",
+            ].join("\n"),
+          };
+      }
+    }
+
+    const until = at(gap.endedAt);
+    const long = humanDuration(gap.endedAt.getTime() - gap.startedAt.getTime());
+    // The phone could not say it at the time: it had no connection, or no app to say it.
+    const late = gap.toldBefore || gap.reason === "STOPPED" ? [] : ["", "The phone could not tell you at the time."];
+    switch (gap.reason) {
+      case "OFF":
+        return {
+          subject: "Ẹ̀rí — it is on again",
+          body: [
+            `Ẹ̀rí is on again on ${deviceLabel}. It was off from ${from} to ${until}, which is ${long}.`,
+            "",
+            `The phone was in use for ${used} of that. Ẹ̀rí does not know what for.`,
+            ...late,
+          ].join("\n"),
+        };
+      case "STOPPED":
+        return {
+          subject: "Ẹ̀rí — it can see again",
+          body: [
+            `Ẹ̀rí was stopped on ${deviceLabel} from ${from} to ${until}, which is ${long}. It can see again now.`,
+            "",
+            "While an app is stopped nothing of it runs, so it cannot say whether the phone was in use.",
+          ].join("\n"),
+        };
+      case "BLOCKED":
+        return {
+          subject: "Ẹ̀rí — it can see again",
+          body: [
+            `Ẹ̀rí can see the screen of ${deviceLabel} again. It could not from ${from} to ${until}, and the phone was in use for ${used} of that.`,
+            ...late,
+          ].join("\n"),
+        };
+      case "HIDDEN":
+        return {
+          subject: "Ẹ̀rí — the hidden screen is over",
+          body: [
+            `${deviceLabel} was used for ${used} on screens that hide themselves from Ẹ̀rí, between ${from} and ${until}.`,
+            "",
+            "A private browser tab does that. So do bank apps, passwords and some films. Ẹ̀rí cannot tell which.",
+            ...late,
+          ].join("\n"),
+        };
+    }
+  },
   /** To the ALLY, when a device stops speaking. Silence is the loudest signal. */
   silenceAlert(deviceLabel: string, sinceMs: number): string {
     return [
@@ -266,6 +381,7 @@ export async function recordResolutionForAlly(
     state: EventState;
     category: EventCategory;
     occurredAt: Date;
+    lastSeenAt?: Date | null;
     /** The subject's zone: a late hour is late where he is. */
     zone: string;
     disclosureNote?: string | null;
@@ -276,7 +392,7 @@ export async function recordResolutionForAlly(
   }
   if (!input.allyId) return null;
 
-  const outcome = COPY.eventResolved(input.state, input.category, input.occurredAt, input.zone);
+  const outcome = COPY.eventResolved(input.state, input.category, input.occurredAt, input.zone, input.lastSeenAt);
   const body = input.disclosureNote ? `${outcome}\n\nHe wrote:\n"${input.disclosureNote}"` : outcome;
 
   return recordNotification(db, {

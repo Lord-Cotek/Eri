@@ -23,7 +23,7 @@ object Sync {
     /** Kept coarse on purpose: a platform version, not a fingerprint. */
     val osVersion: String = Build.VERSION.RELEASE.filter { it.isLetterOrDigit() || it in "._+-" }.take(32).ifEmpty { "0" }
 
-    fun flagged(context: Context, at: Long, confidence: Double) {
+    fun flagged(context: Context, at: Long, confidence: Double): String {
         val key = UUID.randomUUID().toString()
         val store = Store(context)
         store.enqueue(
@@ -31,8 +31,15 @@ object Sync {
                 .put("category", "EXPLICIT_IMAGE").put("confidence", confidence),
         )
         // He is told by his own phone, first and at once, whether or not it is online.
-        store.saveWindow(JSONObject().put("key", key).put("at", at).put("id", "").put("expires", 0L).put("opened", false))
+        store.saveWindow(JSONObject().put("key", key).put("at", at).put("id", "").put("expires", 0L).put("opened", false).put("confidence", confidence))
         Notices.window(context, key, alert = true)
+        run(context, checkIn = false)
+        return key
+    }
+
+    /** Not said every few seconds: the server is told now and then, and once more when it is over. */
+    fun goesOn(context: Context, key: String, until: Long) {
+        Store(context).goesOn(key, until)
         run(context, checkIn = false)
     }
 
@@ -75,7 +82,7 @@ object Sync {
             val isEvent = item.getString("kind") == "event"
             val reply = Server.send(app, item.getString("kind")) { sentAt, shift ->
                 if (isEvent) {
-                    Envelope.event(sentAt, store.deviceId, at + shift, item.getString("category"), item.getDouble("confidence"), key)
+                    Envelope.event(sentAt, store.deviceId, at + shift, item.getString("category"), item.getDouble("confidence"), key, item.optLong("until", 0L).let { if (it == 0L) 0L else it + shift })
                 } else {
                     Envelope.antecedent(sentAt, store.deviceId, at + shift, item.getString("antecedent"))
                 }
@@ -83,13 +90,13 @@ object Sync {
 
             if (reply.ok) {
                 if (isEvent) opened(app, key, reply)
-                store.dequeue(key)
+                store.dequeue(item)
                 continue
             }
             if (ended(app, reply)) return true
             // Our own mistake: the server will never take it, and it must not block the rest.
             if (reply.error == "MALFORMED") {
-                store.dequeue(key)
+                store.dequeue(item)
                 continue
             }
             return false
@@ -99,8 +106,17 @@ object Sync {
 
     private fun opened(app: Context, key: String, reply: Reply) {
         val store = Store(app)
+        // Sent again because it went on, and he has answered it meanwhile.
+        val state = reply.body.optString("state", "PENDING")
+        if (state != "PENDING") {
+            if (state == "CONTESTED" && key == store.goingOn) store.mistake = true
+            store.dropWindow(key)
+            Notices.clearWindow(app, key)
+            return
+        }
         val window = store.windows().firstOrNull { it.getString("key") == key } ?: return
         val expires = Times.parse(reply.body.optString("windowExpiresAt"))
+        if (window.getString("id").isNotEmpty()) return
         window.put("id", reply.body.optString("eventId"))
         window.put("expires", if (expires == 0L) System.currentTimeMillis() + store.graceMinutes * 60_000L else expires - store.clockOffset)
         store.saveWindow(window)
@@ -122,6 +138,7 @@ object Sync {
             store.lastCheckIn = System.currentTimeMillis()
             store.graceMinutes = reply.body.optInt("graceWindowMinutes", store.graceMinutes)
             settle(app, reply)
+            if (store.queue().isNotEmpty()) Clock.retrySoon(app)
             if (!reply.body.optBoolean("covenantActive", true)) {
                 stop(app, Store.Status.ENDED)
                 return true
@@ -140,6 +157,8 @@ object Sync {
         store.windows()
             .filter { it.getString("id").isNotEmpty() && it.getString("id") !in ids && it.getLong("expires") > System.currentTimeMillis() }
             .forEach {
+                // Which answer it was is learnt by sending it once more.
+                if (it.getString("key") == store.goingOn) store.goesOn(store.goingOn, store.lastSeenAt)
                 store.dropWindow(it.getString("key"))
                 Notices.clearWindow(app, it.getString("key"))
             }

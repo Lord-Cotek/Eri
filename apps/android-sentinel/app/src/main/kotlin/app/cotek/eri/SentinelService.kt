@@ -39,6 +39,11 @@ class SentinelService : Service() {
     private var ticking = false
     private var nextLook = 0L
     private var eyes = Gaps.Eyes.BLOCKED
+
+    /** Until when the last event was seen to go on, and until when that has been said. */
+    private val again = Again()
+    private var seenUntil = 0L
+    private var saidUntil = 0L
     private var lastTick = 0L
     private var closing = false
 
@@ -50,7 +55,7 @@ class SentinelService : Service() {
         val mentioned = store.mentioned()
         signals = Signals(mentioned)
         switches = AppSwitches(this)
-        judge = Judge(store.lastFlagAt)
+        judge = Judge(store.lastSeenAt)
         gaps = Gaps(store.openGaps())
         stoppedBefore()
         thread = HandlerThread("eri").apply { start() }
@@ -146,6 +151,7 @@ class SentinelService : Service() {
             show()
         }
         account(now, passed)
+        if (now - seenUntil > Judge.CONFIRM_WITHIN) stillGoing()
         loop.postDelayed({ tick() }, STEP)
     }
 
@@ -165,14 +171,35 @@ class SentinelService : Service() {
             Watcher.Sight.NOTHING -> Gaps.Eyes.BLOCKED
         }
         if (sight != Watcher.Sight.SEEN) return
-        when (judge.see(now, score, store.graceMinutes * 60_000L)) {
+        val event = store.windows().firstOrNull { it.getString("key") == store.goingOn }
+        val open = event != null && (event.getLong("expires") == 0L || event.getLong("expires") > now)
+        if (score >= Judge.THRESHOLD && !open && again.excused(watcher.outline, now, store.answeredAt, store.mistake)) return
+        when (judge.see(now, score, open)) {
             Judge.Verdict.NOTHING -> Unit
             Judge.Verdict.LOOK_AGAIN -> nextLook = now + STEP
             Judge.Verdict.FLAG -> {
-                store.lastFlagAt = now
-                Sync.flagged(this, now, score)
+                again.forget()
+                again.remember(watcher.outline)
+                store.goingOn = Sync.flagged(this, now, score)
+                store.lastSeenAt = now
+                seenUntil = now
+                saidUntil = now
+            }
+            Judge.Verdict.GOES_ON -> {
+                again.remember(watcher.outline)
+                store.lastSeenAt = now
+                seenUntil = now
+                // Often enough that he and his ally are told right, and that this phone hears when he has answered.
+                if (now - saidUntil >= SAY_IT_WENT_ON) stillGoing()
             }
         }
+    }
+
+    /** Until when, on the event he has already been asked about. He is not asked again. */
+    private fun stillGoing() {
+        if (store.goingOn.isEmpty() || seenUntil <= saidUntil) return
+        saidUntil = seenUntil
+        Sync.goesOn(this, store.goingOn, seenUntil)
     }
 
     /** Quiet must never be mistaken for having seen nothing, so what it did not see is counted and said. */
@@ -216,6 +243,7 @@ class SentinelService : Service() {
                 if (action == Intent.ACTION_SCREEN_OFF) {
                     store.lastLocked = now
                     signals.locked()
+                    stillGoing()
                     windows(discreet = true)
                     return@post
                 }
@@ -255,6 +283,8 @@ class SentinelService : Service() {
     companion object {
         private const val STEP = 2_000L
         private const val EVERY = 4_000L
+        /** Under the sixty an hour that the server takes. */
+        private const val SAY_IT_WENT_ON = 90_000L
         private const val MOST_PASSED = 60_000L
 
         /** Whether it can see the screen right now. Read by the first screen. */

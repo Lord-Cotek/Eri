@@ -15,6 +15,8 @@
 import { z } from "zod";
 import {
   ANTECEDENT_KINDS,
+  EVENT_STATES,
+  GAP_REASONS,
   DEVICE_PLATFORMS,
   EVENT_CATEGORIES,
   PROTOCOL_VERSION,
@@ -131,12 +133,23 @@ export const eventRequest = z.object({
    * so a sentinel built before this field keeps reporting.
    */
   eventKey: z.string().min(16).max(64).optional(),
+  /**
+   * Until when it went on. A man who keeps watching is asked once, not once a
+   * minute, so the same event is sent again with its `eventKey` and a later time
+   * here. A length of time, and nothing about what.
+   */
+  lastSeenAt: isoInstant.optional(),
 });
 export type EventRequest = z.infer<typeof eventRequest>;
 
 export const eventResponse = z.object({
   eventId: z.string(),
-  state: z.literal("PENDING"),
+  /**
+   * PENDING the first time. When an event is sent again it is how it stands now,
+   * which is how the phone learns that he has answered, so that what comes after
+   * his answer is an event of its own.
+   */
+  state: z.enum(EVENT_STATES),
   /** When the subject's chance to speak first runs out. */
   windowExpiresAt: isoInstant,
 });
@@ -155,12 +168,22 @@ export const heartbeatRequest = z.object({
   /**
    * False when the phone has been in use and the sentinel could not look.
    *
-   * Android makes a man allow screen capture again after every restart, and on
-   * newer versions after every lock. A phone that checks in on time and sees
-   * nothing would otherwise read as a quiet week. It says only whether it can
-   * look, never at what. Absent means the sentinel cannot tell.
+   * A phone that checks in on time and sees nothing would otherwise read as a
+   * quiet week. It says only whether it can look, never at what. Absent means
+   * the sentinel cannot tell.
    */
   watching: z.boolean().optional(),
+  /**
+   * A gap: time the phone was in use and was not seen. One to a heartbeat, sent
+   * again while it lasts and once more, with `gapEndedAt`, when it is over.
+   * `gapKey` is the device's own random id for it, the same every time. Minutes
+   * count use, not the clock, so a night asleep adds nothing.
+   */
+  gapKey: z.string().min(16).max(64).optional(),
+  gapReason: z.enum(GAP_REASONS).optional(),
+  gapStartedAt: isoInstant.optional(),
+  gapUsedMinutes: z.number().int().min(0).max(100_000).optional(),
+  gapEndedAt: isoInstant.optional(),
 });
 export type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
 

@@ -138,7 +138,7 @@ async function main() {
   covenant = await prisma.covenant.findUnique({ where: { id: covenant.id } });
   check("ally signed", Boolean(covenant.allySignedAt));
   check("covenant is ACTIVE", covenant.status === "ACTIVE");
-  check("both signed the same terms version", covenant.termsVersion === "2026-12-28");
+  check("both signed the same terms version", covenant.termsVersion === "2026-12-29");
 
   /* ── Register a device through the real protocol ────────────────── */
   heading("Device registration (pairing code → eri-sim register)");
@@ -361,6 +361,44 @@ async function main() {
     (await prisma.silence.count({ where: { deviceId: device.id, endedAt: null } })) === 0,
   );
 
+  /* ── 5b2. Gaps ──────────────────────────────────────────────────── */
+  heading("5b2 · Time in use that was not seen reaches the ally at once");
+
+  const told = () => prisma.notification.findMany({ where: { userId: ally.user.id, kind: "SILENCE_ALERT" }, orderBy: { createdAt: "desc" } });
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const before = (await told()).length;
+  const gapKey = randomUUID();
+  const from = ago(100);
+  sim(["heartbeat", "--cannot-see", "--gap", "OFF", "--key", gapKey, "--from", from, "--used", "1"]);
+  check("the ally is told with no sweep in between", (await told()).length === before + 1);
+  check("in words that say it is switched off and the phone is in use", (await told())[0].body.includes("has been switched off on") && (await told())[0].body.includes("the phone is in use"));
+  sim(["heartbeat", "--cannot-see", "--gap", "OFF", "--key", gapKey, "--from", from, "--used", "30"]);
+  check("told once while it lasts", (await told()).length === before + 1);
+  check("no second clock is started for it", (await prisma.device.findUnique({ where: { id: device.id } })).notWatchingSince === null);
+  await subjectPage.goto("/devices");
+  check("his devices page says it is off, and that his ally knows", (await subjectPage.innerText("body")).match(/switched off/i) && (await subjectPage.innerText("body")).includes("has been told"));
+  await allyPage.goto("/ally");
+  check("the ally page says so while it lasts", (await allyPage.innerText("body")).includes("The phone has been in use for 30 minutes of that."));
+
+  sim(["heartbeat", "--can-see", "--gap", "OFF", "--key", gapKey, "--from", from, "--used", "52", "--until", ago(0)]);
+  sim(["heartbeat", "--can-see", "--gap", "OFF", "--key", gapKey, "--from", from, "--used", "52", "--until", ago(0)]);
+  const over = await told();
+  check("told once more when it is on again", over.length === before + 2);
+  check("with how long it was off and how much of that was use", over[0].body.includes("1 hour 40 minutes") && over[0].body.includes("in use for 52 minutes"));
+  check("one gap is stored", (await prisma.gap.count({ where: { deviceId: device.id, gapKey } })) === 1);
+
+  sim(["heartbeat", "--can-see", "--gap", "OFF", "--key", randomUUID(), "--from", ago(200), "--used", "9", "--until", ago(120)]);
+  const lateGap = await told();
+  check("a gap the phone could not report at the time is one message", lateGap.length === before + 3 && lateGap[0].body.includes("could not tell you at the time"));
+  sim(["heartbeat", "--can-see", "--gap", "STOPPED", "--key", randomUUID(), "--from", ago(90), "--used", "1", "--until", ago(1)]);
+  check("stopped claims nothing about use", (await told())[0].body.includes("cannot say whether the phone was in use"));
+  sim(["heartbeat", "--can-see", "--gap", "HIDDEN", "--key", randomUUID(), "--from", ago(15), "--used", "10"]);
+  check("a hidden screen accuses nobody", (await told())[0].body.includes("So do bank apps"));
+  await allyPage.goto("/ally");
+  const gapPage = await allyPage.innerText("body");
+  check("the ally page keeps the week's gaps", gapPage.includes("When it could not see".toUpperCase()) || gapPage.includes("When it could not see"));
+  check("and never says what was open", !/instagram|twitter|chrome|https?:/i.test((await told()).map((n) => n.body).join(" ")));
+
   /* ── 5c. A retry is one event ───────────────────────────────────── */
   heading("5c · An event sent twice opens one window");
 
@@ -375,6 +413,18 @@ async function main() {
     (await prisma.notification.count({ where: { eventId: twice[0].id, kind: "EVENT_PENDING" } })) === 1,
   );
 
+  // The same event again, with how long it went on.
+  const started = new Date(Date.now() - 20 * 60_000);
+  const clock = (date) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
+  await prisma.event.update({ where: { id: twice[0].id }, data: { occurredAt: started } });
+  sim(["fire", "--category", "EXPLICIT_IMAGE", "--at", clock(started), "--key", eventKey, "--until", new Date().toISOString()]);
+  const lasted = await prisma.event.findUnique({ where: { id: twice[0].id } });
+  const went = Math.round((lasted.lastSeenAt - lasted.occurredAt) / 60_000);
+  check("that it went on is written on the same event", lasted.lastSeenAt !== null && went >= 18 && went <= 20);
+  check("and he is still asked once", (await prisma.notification.count({ where: { eventId: twice[0].id, kind: "EVENT_PENDING" } })) === 1);
+  await allyPage.goto("/ally");
+  check("the ally hears nothing of it while the window is open", !(await allyPage.innerText("body")).includes("It went on for"));
+
   await subjectPage.goto(`/subject?contest=${twice[0].id}`);
   check("the phone's false-positive link opens that form", await subjectPage.isVisible("text=Contesting does not remove this."));
   await subjectPage.click('button:has-text("Mark as contested")');
@@ -383,6 +433,12 @@ async function main() {
     "and it is reported as contested",
     (await prisma.event.findUnique({ where: { id: twice[0].id } })).state === "CONTESTED",
   );
+  await allyPage.goto("/ally");
+  check("then the ally is told how long it went on", /It went on for (18|19|20) minutes\./.test(await allyPage.innerText("body")));
+  const toldHim = await prisma.notification.findFirst({ where: { eventId: twice[0].id, userId: ally.user.id } });
+  check("in the message to him too", /It went on for (18|19|20) minutes\./.test(toldHim.body));
+  sim(["fire", "--category", "EXPLICIT_IMAGE", "--at", clock(started), "--key", eventKey, "--until", new Date().toISOString()]);
+  check("sent again after his answer, it stays his answer", (await prisma.event.findUnique({ where: { id: twice[0].id } })).state === "CONTESTED");
 
   /* ── 7. A weekly digest with an Ẹlẹ́rìí question ─────────────────── */
   heading("7 · A weekly digest generates with an Ẹlẹ́rìí question");
