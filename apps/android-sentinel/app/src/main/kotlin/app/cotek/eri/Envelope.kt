@@ -44,14 +44,26 @@ object Envelope {
             put("eventKey", eventKey)
         }
 
-    /** `watching` is false while the phone is in use and Ẹ̀rí has not been allowed to look. */
-    fun heartbeat(sentAt: Long, deviceId: String, watching: Boolean, osVersion: String): Map<String, Any> =
+    /**
+     * `watching` is false while the phone is in use and Ẹ̀rí cannot look.
+     *
+     * A gap is time in use that it did not see: which of four kinds, since when,
+     * how many minutes of use, and when it was over. Never what was open.
+     */
+    fun heartbeat(sentAt: Long, deviceId: String, watching: Boolean, osVersion: String, gap: Gaps.Gap? = null, shift: Long = 0): Map<String, Any> =
         base("heartbeat", sentAt).apply {
             put("deviceId", deviceId)
             put("sentinelVersion", Config.VERSION)
             put("classifierVersion", Classifier.VERSION)
             put("osVersion", osVersion)
             put("watching", watching)
+            if (gap != null) {
+                put("gapKey", gap.key)
+                put("gapReason", gap.reason.name)
+                put("gapStartedAt", instant(gap.startedAt + shift))
+                put("gapUsedMinutes", gap.minutes)
+                if (gap.endedAt != 0L) put("gapEndedAt", instant(gap.endedAt + shift))
+            }
         }
 
     fun antecedent(sentAt: Long, deviceId: String, occurredAt: Long, antecedent: String): Map<String, Any> =

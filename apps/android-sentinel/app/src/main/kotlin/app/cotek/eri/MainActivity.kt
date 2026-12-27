@@ -27,7 +27,7 @@ import android.window.OnBackInvokedDispatcher
  * Everything reflective lives on the web app.
  */
 class MainActivity : Activity() {
-    private enum class Screen { WELCOME, PAIR, SETUP, HOME, LOOKS, ABOUT, LICENCES, ENDED }
+    private enum class Screen { WELCOME, PAIR, SETUP, ALLOW, HOME, LOOKS, ABOUT, LICENCES, ENDED }
 
     private lateinit var store: Store
     private var screen = Screen.WELCOME
@@ -47,6 +47,17 @@ class MainActivity : Activity() {
         code = state?.getString("code") ?: ""
         label = state?.getString("label") ?: label
         asked = state?.getBoolean("asked") ?: false
+        if (state == null) allowIfAsked(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        allowIfAsked(intent)
+    }
+
+    /** He tapped the notification that says it is off. */
+    private fun allowIfAsked(intent: Intent) {
+        if (intent.action == ALLOW && store.paired && !LookService.on(this)) screen = Screen.ALLOW
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -70,12 +81,8 @@ class MainActivity : Activity() {
             SentinelService.start(this)
             Sync.refresh(this)
         }
-        // He opened the app and it cannot see: spare him a step, once. Closing the question is an answer too.
-        if (store.paired && store.ready && !SentinelService.looking && !SentinelService.offered) {
-            SentinelService.offered = true
-            startActivity(Intent(this, ConsentActivity::class.java))
-        }
         // Something may have changed while he was in Android's settings.
+        if (screen == Screen.ALLOW && LookService.on(this)) screen = first()
         if (!fits()) screen = first()
         draw()
         ui.post(refresh)
@@ -88,7 +95,7 @@ class MainActivity : Activity() {
 
     private fun fits(): Boolean = when (screen) {
         Screen.ABOUT, Screen.LICENCES, Screen.PAIR -> true
-        Screen.SETUP, Screen.HOME, Screen.LOOKS -> store.paired
+        Screen.SETUP, Screen.ALLOW, Screen.HOME, Screen.LOOKS -> store.paired
         Screen.WELCOME -> store.status == Store.Status.NEW
         Screen.ENDED -> !store.paired && store.status != Store.Status.NEW
     }
@@ -98,6 +105,7 @@ class MainActivity : Activity() {
         override fun run() {
             Sync.refresh(this@MainActivity, notSooner = 45_000)
             if (screen == Screen.LOOKS && Looks.last().firstOrNull()?.at != newest) draw()
+            if (screen == Screen.ALLOW && LookService.on(this@MainActivity)) go(first())
             if ((screen == Screen.HOME || screen == Screen.SETUP) && standing() != drawn) {
                 if (!fits()) screen = first()
                 draw()
@@ -108,7 +116,7 @@ class MainActivity : Activity() {
 
     /** What the page depends on, so it is only redrawn when something is different. */
     private fun standing(): String = listOf(
-        store.status, SentinelService.looking, store.unseenSince, store.lastCheckIn, store.windows().size, store.queue().size,
+        store.status, LookService.on(this), SentinelService.looking, store.openGaps().map { listOf(it.reason, it.minutes, it.told) }, store.lastCheckIn, store.windows().size, store.queue().size,
         notificationsOn(), unrestricted(), AppSwitches.allowed(this), (System.currentTimeMillis() - store.lastCheckIn) / 60_000,
     ).joinToString()
 
@@ -126,6 +134,7 @@ class MainActivity : Activity() {
             Screen.WELCOME -> welcome(page)
             Screen.PAIR -> pair(page)
             Screen.SETUP -> setup(page)
+            Screen.ALLOW -> allow(page)
             Screen.HOME -> home(page)
             Screen.LOOKS -> looks(page)
             Screen.ABOUT -> about(page)
@@ -236,9 +245,9 @@ class MainActivity : Activity() {
         ) { allowNotifications() }
 
         step(
-            this, "2. The screen", SentinelService.looking, "Allow the screen",
-            "Android will warn that Ẹ̀rí can see everything on your screen, passwords included. That is true at the moment it looks. It keeps none of it and sends none of it.\n\n" + lockNote(),
-        ) { startActivity(Intent(this@MainActivity, ConsentActivity::class.java)) }
+            this, "2. The screen", LookService.on(this@MainActivity), "Read how it sees",
+            "You allow this once. Read what it is for first, because Android gives a strong warning about it.",
+        ) { go(Screen.ALLOW) }
 
         step(
             this, "3. Running in the background", unrestricted(), "Let it keep running",
@@ -251,19 +260,45 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 33) "\n\nIf Android says it is restricted: open Settings, Apps, Ẹ̀rí, the three dots, Allow restricted settings. Then come back." else "",
         ) { launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName"))) }
 
-        if (SentinelService.looking && notificationsOn()) {
+        if (LookService.on(this@MainActivity) && notificationsOn()) {
             button("Done", top = 28) { store.ready = true; go(Screen.HOME) }
         } else {
             body("The first two are still to do.", top = 28)
         }
     }
 
-    private fun lockNote(): String =
-        if (Build.VERSION.SDK_INT >= 35) {
-            "On this version Android takes it back every time the phone locks. Ẹ̀rí asks again when you unlock."
-        } else {
-            "Android takes it back when the phone restarts. Ẹ̀rí asks again."
+    /** Said here in full and agreed to here, before Android's own page is opened. */
+    private fun allow(page: Page) = with(page) {
+        eyebrow("The screen", top = 0)
+        title("Allow it once.")
+        body(Copy.HOW_IT_SEES)
+        body(Copy.WHAT_IT_NEVER_ASKED_FOR)
+        body(Copy.WHEN_IT_IS_OFF)
+        body("Android will say that Ẹ̀rí can have full control of the phone. It says that about every app with this permission. Some bank apps do not open while any app has it.")
+        card {
+            text("In Android's settings", R.color.ink, 15f, 0)
+            body("1. Find Ẹ̀rí. On a Samsung, open Installed apps first.\n2. Switch it on and press Allow.\n3. Come back here.", top = 8)
         }
+        button("I agree. Open the setting", top = 24) { openAllow() }
+        button("Not now", primary = false, top = 12) { go(first()) }
+        if (Build.VERSION.SDK_INT >= 33) {
+            card {
+                text("If Android says it is restricted", R.color.ink, 15f, 0)
+                body("Android first holds this back for an app that did not come from a store.\n\n1. Try the switch once, so that Android says so.\n2. Open Ẹ̀rí's page with the button below.\n3. Press the three dots at the top, then Allow restricted settings.\n4. Come back and open the setting again.", top = 8)
+                button("Open Ẹ̀rí's page", primary = false, top = 16) { launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            }
+        }
+    }
+
+    /** Android has no way to open the one switch, only the list. On some phones this points at the right line. */
+    private fun openAllow() {
+        val mine = android.content.ComponentName(this, LookService::class.java).flattenToString()
+        launch(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", mine)
+                .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", mine) }),
+        )
+    }
 
     private fun step(page: Page, name: String, done: Boolean, action: String, why: String, press: () -> Unit) =
         page.card(line = if (done) R.color.steel else R.color.border) {
@@ -276,12 +311,12 @@ class MainActivity : Activity() {
 
     private fun home(page: Page) = with(page) {
         mark()
-        val looking = SentinelService.looking
+        val on = LookService.on(this@MainActivity)
         eyebrow("This phone")
-        title(if (looking) "Ẹ̀rí can see the screen." else "Ẹ̀rí cannot see the screen.")
-        if (!looking) {
-            body("Nothing is being noticed until you allow it. This phone still checks in, and says that it cannot see.")
-            button("Let it look again") { startActivity(Intent(this@MainActivity, ConsentActivity::class.java)) }
+        title(if (on) "Ẹ̀rí can see the screen." else "Ẹ̀rí is switched off.")
+        if (!on) {
+            body("While you use the phone like this, it is counted and reported: that it was off, and for how long.")
+            button("Switch it on") { go(Screen.ALLOW) }
         }
 
         val now = System.currentTimeMillis()
@@ -299,7 +334,17 @@ class MainActivity : Activity() {
             fact(this, "Waiting to be sent", store.queue().size.let { if (it == 0) "Nothing" else "$it" }, 14)
             fact(this, "Notifications", if (notificationsOn()) "On" else "Off. You would not hear first.", 14)
             fact(this, "Background", if (unrestricted()) "Allowed" else "Restricted. It may go quiet.", 14)
-            if (store.unseenSince != 0L) fact(this, "Could not see since", Times.clock(this@MainActivity, store.unseenSince), 14)
+            for (gap in store.openGaps().filter { it.told }) {
+                val since = Times.clock(this@MainActivity, gap.startedAt)
+                val used = if (gap.minutes == 1) "1 minute" else "${gap.minutes} minutes"
+                val said = when (gap.reason) {
+                    Gaps.Reason.OFF -> "Off since $since. In use for $used of that."
+                    Gaps.Reason.STOPPED -> "The app was stopped at $since."
+                    Gaps.Reason.BLOCKED -> "Android has given no picture since $since. In use for $used of that."
+                    Gaps.Reason.HIDDEN -> "$used on hidden screens since $since."
+                }
+                fact(this, "Reported", said, 14)
+            }
         }
         button("Check in now", primary = false) { Sync.run(this@MainActivity, checkIn = true) { ui.post { if (screen == Screen.HOME) draw() } } }
         button("Open the website", primary = false, top = 12) { Links.open(this@MainActivity, Links.home()) }
@@ -362,6 +407,9 @@ class MainActivity : Activity() {
         body(Copy.WHAT_IT_SENDS)
         body("It also sends, every fifteen minutes, that it is still here and whether it can see. And now and then a circumstance, such as a late hour. Those are for you, and he never sees them one by one.")
         body(Copy.WHO_HEARS)
+        body(Copy.WHEN_IT_IS_OFF)
+        body(Copy.HOW_IT_SEES)
+        body(Copy.WHAT_IT_NEVER_ASKED_FOR)
         body(Copy.WHAT_IT_CANNOT_SEE)
         body(Copy.NEVER_HIDDEN)
         eyebrow("To stop")
@@ -430,7 +478,7 @@ class MainActivity : Activity() {
 
     private fun previous(): Screen? = when (screen) {
         Screen.PAIR -> if (store.status == Store.Status.NEW) Screen.WELCOME else Screen.ENDED
-        Screen.ABOUT, Screen.LOOKS -> first()
+        Screen.ABOUT, Screen.LOOKS, Screen.ALLOW -> first()
         Screen.LICENCES -> Screen.ABOUT
         Screen.SETUP -> if (store.ready) Screen.HOME else null
         else -> null
@@ -454,5 +502,10 @@ class MainActivity : Activity() {
         val back = previous()
         @Suppress("DEPRECATION")
         if (back == null) super.onBackPressed() else go(back)
+    }
+
+    companion object {
+        /** Open on the page that asks for the screen. */
+        const val ALLOW = "app.cotek.eri.ALLOW"
     }
 }

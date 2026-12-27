@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android shows on its own page for the permission. -->
+<resources>
+    <string name="look_summary">Looks at the screen. Reads no words.</string>
+    <string name="look_description">While you use this phone, Ẹ̀rí takes a picture of the screen every few seconds. A program on the phone decides whether it is explicit, and the picture is gone.\n\nIt has asked Android for pictures only. It cannot read the words on the screen, see what you type, or press anything for you.\n\nIf you switch this off, Ẹ̀rí reports that it was off and for how long. Never what was open.</string>
+</resources>

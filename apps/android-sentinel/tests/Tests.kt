@@ -89,6 +89,51 @@ fun main(args: Array<String>) {
         check("ten is", s.switched(t + 45_000) == listOf("RAPID_APP_SWITCH"))
         check("said once in three hours", s.switched(t + 50_000).isEmpty())
     }
+    run {
+        val step = 2_000L
+        var now = t
+        fun Gaps.go(eyes: Gaps.Eyes, millis: Long, settled: Boolean = true): List<Gaps.Change> =
+            (0 until millis / step).map { now += step; use(now, step, eyes, settled) }
+        fun List<Gaps.Change>.said() = count { it.say }
+        fun List<Gaps.Change>.over() = flatMap { it.finished }
+
+        Gaps(emptyList()).let { g ->
+            check("a slip of the switch, undone, is nothing", g.go(Gaps.Eyes.OFF, 28_000).said() == 0 && g.go(Gaps.Eyes.SEEING, step).said() == 0 && g.open.isEmpty())
+            val from = now + step
+            check("half a minute of use with it off is said, once", g.go(Gaps.Eyes.OFF, 30_000).said() == 1 && g.go(Gaps.Eyes.OFF, 5 * MIN).said() == 0)
+            now += 8 * 60 * MIN
+            check("a night asleep adds nothing to it", g.open.single().minutes == 6)
+            g.go(Gaps.Eyes.OFF, 4 * MIN)
+            val back = g.go(Gaps.Eyes.SEEING, step)
+            check("back on is said, with how long", back.said() == 1 && back.over().single().let { it.startedAt == from && it.minutes == 10 && it.endedAt == now })
+            check("and it is over", g.open.isEmpty())
+        }
+        Gaps(emptyList()).let { g ->
+            check("the first time he has longer to find it", g.go(Gaps.Eyes.OFF, 9 * MIN, settled = false).said() == 0 && g.go(Gaps.Eyes.OFF, MIN, settled = false).said() == 1)
+        }
+        Gaps(emptyList()).let { g ->
+            check("starting up is nothing", g.go(Gaps.Eyes.BLOCKED, 2 * MIN).said() == 0 && g.go(Gaps.Eyes.SEEING, step).said() == 0)
+            check("three minutes without a picture is said", g.go(Gaps.Eyes.BLOCKED, 3 * MIN).said() == 1)
+            check("switched off after that is another gap", g.go(Gaps.Eyes.OFF, 30_000).let { it.over().single().reason == Gaps.Reason.BLOCKED && it.said() == 2 } && g.open.single().reason == Gaps.Reason.OFF)
+            check("switched on again but not yet looking is still off", g.go(Gaps.Eyes.BLOCKED, 10_000).said() == 0 && g.open.single().reason == Gaps.Reason.OFF)
+        }
+        Gaps(emptyList()).let { g ->
+            check("a visit to the bank is nothing", g.go(Gaps.Eyes.HIDDEN, 6 * MIN).said() == 0 && g.go(Gaps.Eyes.SEEING, 6 * MIN).said() == 0 && g.open.isEmpty())
+            g.go(Gaps.Eyes.HIDDEN, 6 * MIN); g.go(Gaps.Eyes.SEEING, 2 * MIN)
+            check("coming back to it is the same sitting", g.go(Gaps.Eyes.HIDDEN, 4 * MIN).said() == 1)
+            val last = now
+            check("over once he has been elsewhere", g.go(Gaps.Eyes.SEEING, 5 * MIN).over().single().let { it.reason == Gaps.Reason.HIDDEN && it.minutes == 10 && it.endedAt == last })
+        }
+        Gaps(emptyList()).let { g ->
+            g.stopped(now - 90 * MIN)
+            check("stopped is kept until it looks again", g.go(Gaps.Eyes.OFF, MIN).said() == 0 && g.go(Gaps.Eyes.SEEING, step).over().single().let { it.reason == Gaps.Reason.STOPPED && it.told })
+        }
+        val kept = Gaps.Gap("k", Gaps.Reason.OFF, t, 40_000, t + 40_000, told = true)
+        check("a restart of the app keeps an open gap", Gaps(listOf(kept)).let { g -> now = t + 60 * MIN; g.go(Gaps.Eyes.SEEING, step).over().single().key == "k" })
+        val beat = Envelope.heartbeat(t, "d", false, "17", kept.copy(endedAt = t + 60_000))
+        check("a check-in about a gap says these things and no others", beat.keys == setOf("v", "kind", "nonce", "sentAt", "deviceId", "sentinelVersion", "classifierVersion", "osVersion", "watching", "gapKey", "gapReason", "gapStartedAt", "gapUsedMinutes", "gapEndedAt"))
+        check("and one with none does not mention it", Envelope.heartbeat(t, "d", true, "17").keys.none { it.startsWith("gap") })
+    }
     signals().let { s -> check("ten slow moves are nothing", (0..20).all { s.switched(t + it * 15_000).isEmpty() }) }
 
     println("Messages")

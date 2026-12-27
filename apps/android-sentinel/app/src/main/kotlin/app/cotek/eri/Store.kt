@@ -36,15 +36,20 @@ class Store(context: Context) {
         get() = prefs.getLong("clockOffset", 0)
         set(value) = put { putLong("clockOffset", value) }
 
-    /** Since when the phone has been used without Ẹ̀rí being able to look. 0 means it can. */
-    var unseenSince: Long
-        get() = prefs.getLong("unseenSince", 0)
-        set(value) = put { putLong("unseenSince", value) }
-
     /** True once he has been through the permissions. */
     var ready: Boolean
         get() = prefs.getBoolean("ready", false)
         set(value) = put { putBoolean("ready", value) }
+
+    /** True once it has been switched on in Android's settings at all. */
+    var allowed: Boolean
+        get() = prefs.getBoolean("allowed", false)
+        set(value) = put { putBoolean("allowed", value) }
+
+    /** The last time Android ended this app that has been looked into. */
+    var exitSeen: Long
+        get() = prefs.getLong("exitSeen", 0)
+        set(value) = put { putLong("exitSeen", value) }
 
     var lastFlagAt: Long
         get() = prefs.getLong("lastFlagAt", 0)
@@ -96,6 +101,27 @@ class Store(context: Context) {
     }
 
     fun dropWindow(key: String) = synchronized(LOCK) { save("windows", list("windows").filter { it.getString("key") != key }) }
+
+    /* Time in use that it did not see. Only what has been counted long enough is ever sent. */
+
+    fun openGaps(): List<Gaps.Gap> = list("gaps").map { gap(it) }
+
+    fun saveOpenGaps(gaps: List<Gaps.Gap>) = synchronized(LOCK) { if (paired) save("gaps", gaps.map { json(it) }) }
+
+    /** Over, and not yet sent. */
+    fun finishedGaps(): List<Gaps.Gap> = list("gapsOver").map { gap(it) }
+
+    fun finishGaps(gaps: List<Gaps.Gap>) = synchronized(LOCK) { save("gapsOver", (list("gapsOver") + gaps.map { json(it) }).takeLast(100)) }
+
+    fun gapSent(key: String) = synchronized(LOCK) { save("gapsOver", list("gapsOver").filter { it.getString("key") != key }) }
+
+    private fun json(gap: Gaps.Gap) = JSONObject().put("key", gap.key).put("reason", gap.reason.name).put("startedAt", gap.startedAt)
+        .put("used", gap.used).put("lastAt", gap.lastAt).put("endedAt", gap.endedAt).put("told", gap.told)
+
+    private fun gap(json: JSONObject) = Gaps.Gap(
+        json.getString("key"), Gaps.Reason.valueOf(json.getString("reason")), json.getLong("startedAt"),
+        json.getLong("used"), json.getLong("lastAt"), json.getLong("endedAt"), json.getBoolean("told"),
+    )
 
     /* When each circumstance was last mentioned. */
 

@@ -58,7 +58,7 @@ KOTLIN=apps/android-sentinel/app/src/main/kotlin/app/cotek/eri
 echo "→ $KOTLIN/Envelope.kt (every message the phone can send)"
 # The phone may say these words and no others. A new one has to be added here,
 # by hand, by somebody who has read docs/PRIVACY-INVARIANTS.md.
-ALLOWED='v|kind|nonce|sentAt|pairingCode|publicKey|platform|label|sentinelVersion|classifierVersion|osVersion|deviceId|occurredAt|category|confidence|eventKey|watching|antecedent'
+ALLOWED='v|kind|nonce|sentAt|pairingCode|publicKey|platform|label|sentinelVersion|classifierVersion|osVersion|deviceId|occurredAt|category|confidence|eventKey|watching|antecedent|gapKey|gapReason|gapStartedAt|gapUsedMinutes|gapEndedAt'
 FIELDS=$(grep -oE '(put\("[A-Za-z]+"|"[A-Za-z]+" to )' "$KOTLIN/Envelope.kt" | grep -oE '"[A-Za-z]+"' | tr -d '"' | sort -u)
 if HITS=$(printf '%s\n' "$FIELDS" | grep -vxE "$ALLOWED"); then
   echo "$HITS" | sed 's/^/    not allowed: /'
@@ -67,10 +67,28 @@ elif [ -z "$FIELDS" ]; then
   echo "    found no fields at all, so this check is not reading the file"
   STATUS=1
 # Only Server.kt may open a connection, and only Envelope may say what goes in it.
-# Nothing on the phone writes a log line or an image.
-elif HITS=$(grep -rnE 'HttpURLConnection|URL\(|Socket\(|\bLog\.|println\(|\.compress\(|FileOutputStream|AccessibilityService' "$KOTLIN" --include='*.kt' \
+# Nothing on the phone writes a log line or an image, and nothing reads a window,
+# a word or a key, or acts in his place.
+elif HITS=$(grep -rnE 'HttpURLConnection|URL\(|Socket\(|\bLog\.|println\(|\.compress\(|FileOutputStream|rootInActiveWindow|getWindows|windowsOnAllDisplays|performGlobalAction|dispatchGesture|onKeyEvent|setServiceInfo|MediaProjection|VirtualDisplay|MediaRecorder' "$KOTLIN" --include='*.kt' \
     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(\*|//|/\*)' | grep -vE '^[^:]*/Server\.kt:.*(HttpURLConnection|URL\()'); then
   echo "$HITS" | sed 's/^/    /'
+  STATUS=1
+else
+  echo "    clean"
+fi
+
+# The promise that it cannot read the words on his screen is Android's to keep, as
+# long as this file asks for pictures and nothing more.
+LOOK=apps/android-sentinel/app/src/main/res/xml/look.xml
+echo "→ $LOOK (what the accessibility permission is asked for)"
+if HITS=$(grep -oE 'android:[A-Za-z]+=' "$LOOK" | sort -u | grep -vxE 'android:(accessibilityFeedbackType|canTakeScreenshot|description|settingsActivity|summary)='); then
+  echo "$HITS" | sed 's/^/    not allowed: /'
+  STATUS=1
+elif HITS=$(grep -nE 'NodeInfo|[wW]indows|event\.|event\?|[sS]erviceInfo|softKeyboard|Gesture|KeyEvent' "$KOTLIN/LookService.kt"); then
+  echo "$HITS" | sed 's/^/    /'
+  STATUS=1
+elif ! grep -q 'canTakeScreenshot' "$LOOK"; then
+  echo "    not found, so this check is not reading the file"
   STATUS=1
 else
   echo "    clean"

@@ -1,6 +1,7 @@
 package app.cotek.eri
 
-import android.app.Activity
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.KeyguardManager
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -8,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.media.projection.MediaProjectionManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.BatteryManager
@@ -27,20 +27,19 @@ import android.os.PowerManager
 class SentinelService : Service() {
     private lateinit var store: Store
     private lateinit var thread: HandlerThread
-    private lateinit var images: HandlerThread
     private lateinit var loop: Handler
     private lateinit var signals: Signals
     private lateinit var switches: AppSwitches
     private lateinit var judge: Judge
+    private lateinit var gaps: Gaps
 
     // All of these belong to the loop thread.
     private var watcher: Watcher? = null
     private var classifier: Classifier? = null
     private var ticking = false
     private var nextLook = 0L
-    private var blindFrom = 0L
-    private var blindAt = 0L
-    private var blindFor = 0L
+    private var eyes = Gaps.Eyes.BLOCKED
+    private var lastTick = 0L
     private var closing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -52,8 +51,9 @@ class SentinelService : Service() {
         signals = Signals(mentioned)
         switches = AppSwitches(this)
         judge = Judge(store.lastFlagAt)
+        gaps = Gaps(store.openGaps())
+        stoppedBefore()
         thread = HandlerThread("eri").apply { start() }
-        images = HandlerThread("eri.images").apply { start() }
         loop = Handler(thread.looper)
         registerReceiver(events, IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
@@ -66,80 +66,43 @@ class SentinelService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!store.paired) {
             // Android still expects the notification it was promised.
-            show(capturing = false)
+            show()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_LOOK) {
-            // The service has to be of this type before Android hands over the screen.
-            show(capturing = true)
-            begin(intent)
-        } else {
-            show(capturing = looking)
-        }
+        show()
         loop.post { wake() }
         return START_STICKY
     }
 
-    private fun show(capturing: Boolean) {
-        val type = when {
-            Build.VERSION.SDK_INT >= 34 && capturing ->
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            capturing -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            else -> 0
-        }
+    private fun show() {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         try {
-            startForeground(Notices.RUNNING, Notices.running(this, capturing), type)
+            startForeground(Notices.RUNNING, Notices.running(this, LookService.on(this)), type)
         } catch (_: IllegalStateException) {
             // Android will not have it from the background just now. The next tick tries again.
         }
     }
 
-    private fun begin(intent: Intent) {
-        @Suppress("DEPRECATION")
-        val leave: Intent = intent.getParcelableExtra(EXTRA_LEAVE) ?: return
-        loop.post {
-            stopLooking()
-            try {
-                val projection = (getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager)
-                    .getMediaProjection(Activity.RESULT_OK, leave) ?: throw SecurityException()
-                val models = classifier ?: Classifier(this).also { classifier = it }
-                var mine: Watcher? = null
-                mine = Watcher(this, projection, Handler(images.looper), models) {
-                    loop.post { if (watcher === mine) stoppedByAndroid() }
-                }
-                watcher = mine
-                looking = true
-                nextLook = 0L
-                store.ready = true
-                Notices.clearAsk(this)
-            } catch (_: SecurityException) {
-                stopLooking()
-            }
-            show(capturing = looking)
-            wake()
-        }
-    }
-
-    /** He pressed stop, or the phone locked: newer Androids end it at every lock. */
-    private fun stoppedByAndroid() {
-        if (closing || watcher == null) return
-        stopLooking()
-        show(capturing = false)
-        if (inUse()) Notices.askToLook(this, Notices.Why.STOPPED)
-    }
-
-    private fun stopLooking() {
-        val old = watcher
-        watcher = null
-        looking = false
-        try {
-            old?.close()
-        } catch (_: RuntimeException) {
-            // Already gone.
-        }
+    /**
+     * Stopped in Android's settings, nothing of this app runs until he opens it
+     * again. Android remembers when that was, so it can be said afterwards.
+     */
+    private fun stoppedBefore() {
+        val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val last = manager.getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return
+        if (last.timestamp <= store.exitSeen) return
+        val before = store.exitSeen
+        store.exitSeen = last.timestamp
+        val updated = packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+        if (before == 0L || !store.paired || !store.ready || last.reason != ApplicationExitInfo.REASON_USER_REQUESTED) return
+        // An update stops it too, for a moment.
+        if (kotlin.math.abs(updated - last.timestamp) < Gaps.STOPPED_AFTER) return
+        if (System.currentTimeMillis() - last.timestamp < Gaps.STOPPED_AFTER) return
+        gaps.stopped(last.timestamp)
+        store.saveOpenGaps(gaps.open)
+        Sync.run(this, checkIn = true)
     }
 
     /* ── The loop ─────────────────────────────────────────────────────── */
@@ -147,6 +110,7 @@ class SentinelService : Service() {
     private fun wake() {
         if (ticking || !inUse()) return
         ticking = true
+        lastTick = 0L
         tick()
     }
 
@@ -162,35 +126,45 @@ class SentinelService : Service() {
         repeat(moved) { say(signals.switched(now), now) }
         if (moved > 0) nextLook = minOf(nextLook, now + 1_500)
 
-        val eyes = watcher
-        if (eyes == null) {
-            blind(now)
-        } else if (now >= nextLook) {
-            nextLook = now + EVERY
-            look(eyes, now)
+        val passed = if (lastTick == 0L) 0L else (now - lastTick).coerceIn(0, MOST_PASSED)
+        lastTick = now
+        val service = LookService.here
+        if (!LookService.on(this)) {
+            if (eyes != Gaps.Eyes.OFF) turnedOff()
+            eyes = Gaps.Eyes.OFF
+        } else if (service == null) {
+            eyes = Gaps.Eyes.BLOCKED
+        } else {
+            if (eyes == Gaps.Eyes.OFF) nextLook = 0L
+            if (now >= nextLook) {
+                nextLook = now + EVERY
+                look(service, now)
+            }
         }
+        if (looking != (eyes == Gaps.Eyes.SEEING || eyes == Gaps.Eyes.HIDDEN)) {
+            looking = !looking
+            show()
+        }
+        account(now, passed)
         loop.postDelayed({ tick() }, STEP)
     }
 
-    private fun look(eyes: Watcher, now: Long) {
+    private fun look(service: LookService, now: Long) {
+        val watcher = watcher ?: Watcher(Classifier(this).also { classifier = it }).also { watcher = it }
         val sight = try {
-            eyes.look()
+            watcher.look(service)
         } catch (_: RuntimeException) {
             Watcher.Sight.NOTHING
         }
-        val score = eyes.score.total
-        Looks.add(Looks.Look(now, sight, eyes.score, eyes.same, System.currentTimeMillis() - now))
+        val score = watcher.score.total
+        Looks.add(Looks.Look(now, sight, watcher.score, watcher.same, System.currentTimeMillis() - now))
         Hooks.looked(sight, score, System.currentTimeMillis() - now)
-        if (sight != Watcher.Sight.SEEN) {
-            blind(now)
-            return
+        eyes = when (sight) {
+            Watcher.Sight.SEEN -> Gaps.Eyes.SEEING
+            Watcher.Sight.HIDDEN -> Gaps.Eyes.HIDDEN
+            Watcher.Sight.NOTHING -> Gaps.Eyes.BLOCKED
         }
-        blindFrom = 0L
-        blindFor = 0L
-        if (store.unseenSince != 0L) {
-            store.unseenSince = 0L
-            Sync.run(this, checkIn = true)
-        }
+        if (sight != Watcher.Sight.SEEN) return
         when (judge.see(now, score, store.graceMinutes * 60_000L)) {
             Judge.Verdict.NOTHING -> Unit
             Judge.Verdict.LOOK_AGAIN -> nextLook = now + STEP
@@ -201,19 +175,19 @@ class SentinelService : Service() {
         }
     }
 
-    /**
-     * In use, and Ẹ̀rí cannot see. After three minutes of that, added up across
-     * locks, it is said to the server, because quiet must never be mistaken for
-     * having seen nothing. A glance at the time before he allows it is not that.
-     */
-    private fun blind(now: Long) {
-        if (blindFrom == 0L) blindFrom = now
-        blindFor += (now - blindAt).coerceIn(0, EVERY + STEP)
-        blindAt = now
-        if (store.unseenSince == 0L && blindFor >= BLIND_AFTER) {
-            store.unseenSince = blindFrom
-            Sync.run(this, checkIn = true)
-        }
+    /** Quiet must never be mistaken for having seen nothing, so what it did not see is counted and said. */
+    private fun account(now: Long, passed: Long) {
+        val change = gaps.use(now, passed, eyes, store.allowed)
+        if (change.finished.isNotEmpty()) store.finishGaps(change.finished)
+        if (change.save) store.saveOpenGaps(gaps.open)
+        if (change.say) Sync.run(this, checkIn = true)
+    }
+
+    /** He is told at once, before anything is said about it. It may have been a slip. */
+    private fun turnedOff() {
+        looking = false
+        show()
+        if (store.ready) Notices.askToLook(this)
     }
 
     private fun say(kinds: List<String>, now: Long) {
@@ -249,10 +223,7 @@ class SentinelService : Service() {
                     windows(discreet = false)
                     val locked = store.lastLocked
                     if (locked != 0L) say(signals.unlocked(now, now - locked), now)
-                    if (watcher == null && store.ready) {
-                        offered = false
-                        Notices.askToLook(this@SentinelService, Notices.Why.LOCKED)
-                    }
+                    if (store.ready && !LookService.on(this@SentinelService)) Notices.askToLook(this@SentinelService)
                 }
                 nextLook = 0L
                 wake()
@@ -272,25 +243,19 @@ class SentinelService : Service() {
         unregisterReceiver(events)
         (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(online)
         loop.post {
-            stopLooking()
+            looking = false
+            store.saveOpenGaps(gaps.open)
             classifier?.close()
             classifier = null
-            images.quitSafely()
             thread.quitSafely()
         }
         super.onDestroy()
     }
 
     companion object {
-        private const val ACTION_LOOK = "app.cotek.eri.LOOK"
-        private const val EXTRA_LEAVE = "leave"
         private const val STEP = 2_000L
         private const val EVERY = 4_000L
-        private const val BLIND_AFTER = 180_000L
-
-        /** True once the app has put Android's question in front of him since the last unlock. */
-        @Volatile
-        var offered = false
+        private const val MOST_PASSED = 60_000L
 
         /** Whether it can see the screen right now. Read by the first screen. */
         @Volatile
@@ -298,9 +263,6 @@ class SentinelService : Service() {
             private set
 
         fun start(context: Context) = launch(context, Intent(context, SentinelService::class.java))
-
-        fun look(context: Context, leave: Intent) =
-            launch(context, Intent(context, SentinelService::class.java).setAction(ACTION_LOOK).putExtra(EXTRA_LEAVE, leave))
 
         fun stop(context: Context) {
             context.stopService(Intent(context, SentinelService::class.java))

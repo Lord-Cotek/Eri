@@ -82,14 +82,14 @@ class TickReceiver : BroadcastReceiver() {
     }
 }
 
-/** After a restart or an update, Android has taken back leave to see the screen. */
+/** The permission stays through a restart. An update from a version that recorded the screen has yet to be given it. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (!Store(context).paired) return
         Clock.start(context)
         SentinelService.start(context)
-        if (Store(context).ready) Notices.askToLook(context, Notices.Why.RESTARTED)
+        if (Store(context).ready && !LookService.on(context)) Notices.askToLook(context)
         val pending = goAsync()
         Sync.run(context, checkIn = true) { pending.finish() }
     }

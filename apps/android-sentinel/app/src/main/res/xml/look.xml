@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  All that Ẹ̀rí asks of this permission: pictures of the screen. No window content, no
+  events, no gestures, no keys, no fingerprints. Android refuses whatever is not asked
+  for here, so an added line is a broken promise. scripts/privacy-check.sh reads this file.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canTakeScreenshot="true"
+    android:description="@string/look_description"
+    android:settingsActivity="app.cotek.eri.MainActivity"
+    android:summary="@string/look_summary" />

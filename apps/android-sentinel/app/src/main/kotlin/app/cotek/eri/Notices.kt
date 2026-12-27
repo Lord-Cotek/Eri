@@ -21,8 +21,6 @@ object Notices {
     private const val CHANNEL_ASK = "ask"
     private const val CHANNEL_WINDOW = "window"
 
-    enum class Why { LOCKED, STOPPED, RESTARTED }
-
     fun channels(context: Context) {
         manager(context).createNotificationChannels(
             listOf(
@@ -30,8 +28,8 @@ object Notices {
                     description = "Always shown while Ẹ̀rí is on this phone."
                     setShowBadge(false)
                 },
-                NotificationChannel(CHANNEL_ASK, "Asking to look again", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "When Android has stopped Ẹ̀rí from seeing the screen."
+                NotificationChannel(CHANNEL_ASK, "Ẹ̀rí is off", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "When Ẹ̀rí has been switched off in Android's settings."
                 },
                 NotificationChannel(CHANNEL_WINDOW, "Something was flagged", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Tells you first, so that you can tell him yourself."
@@ -40,33 +38,27 @@ object Notices {
         )
     }
 
-    fun running(context: Context, capturing: Boolean): Notification =
+    fun running(context: Context, on: Boolean): Notification =
         builder(context, CHANNEL_RUNNING)
             .setContentTitle("Ẹ̀rí is running. You installed this.")
-            .setContentText(if (capturing) "It can see the screen." else "It cannot see the screen. Tap to allow it.")
-            .setContentIntent(if (capturing) open(context) else ask(context))
+            .setContentText(if (on) "It looks at the screen while you use this phone." else "It is switched off. Tap to switch it on.")
+            .setContentIntent(if (on) open(context) else ask(context))
             .setOngoing(true)
             .setShowWhen(false)
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
 
-    fun askToLook(context: Context, why: Why) {
-        val reason = when (why) {
-            Why.LOCKED -> "Android stopped it when the phone locked."
-            Why.STOPPED -> "It was stopped."
-            Why.RESTARTED -> "Android asks again after a restart or an update."
-        }
-        manager(context).notify(
-            ASK,
-            builder(context, CHANNEL_ASK)
-                .setContentTitle("Let Ẹ̀rí look again")
-                .setContentText("$reason Until you allow it, it sees nothing.")
-                .setStyle(Notification.BigTextStyle().bigText("$reason Until you allow it, it sees nothing, and it reports that it cannot see."))
-                .setContentIntent(ask(context))
-                .setAutoCancel(true)
-                .build(),
-        )
-    }
+    fun askToLook(context: Context) = manager(context).notify(
+        ASK,
+        builder(context, CHANNEL_ASK)
+            .setContentTitle("Ẹ̀rí is switched off")
+            .setContentText("While you use this phone, that is counted and reported.")
+            .setStyle(Notification.BigTextStyle().bigText("While you use this phone, that is counted and reported: that it was off, and for how long. Tap to switch it on."))
+            .setContentIntent(ask(context))
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .build(),
+    )
 
     fun clearAsk(context: Context) = manager(context).cancel(ASK)
 
@@ -74,8 +66,8 @@ object Notices {
      * The first word goes to him. Nobody else has been told when this appears.
      *
      * `discreet` while the phone is locked, when somebody else may be the one to
-     * read it. Newer Androids also show those words, and not the others, while an
-     * app can see the screen, so they have to lead him to the question as well.
+     * read it. They have to lead him to the question
+     * as well.
      */
     fun window(context: Context, key: String, alert: Boolean, discreet: Boolean = false) {
         val window = Store(context).windows().firstOrNull { it.getString("key") == key } ?: return
@@ -139,7 +131,7 @@ object Notices {
 
     private fun open(context: Context) = activity(context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-    private fun ask(context: Context) = activity(context, 2, Intent(context, ConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun ask(context: Context) = activity(context, 2, Intent(context, MainActivity::class.java).setAction(MainActivity.ALLOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun activity(context: Context, code: Int, intent: Intent): PendingIntent =
         PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

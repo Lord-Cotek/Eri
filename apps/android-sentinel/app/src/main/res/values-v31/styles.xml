@@ -9,5 +9,4 @@
         <item name="android:windowSplashScreenBackground">@color/bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/mark</item>
     </style>
-    <style name="Eri.Clear" parent="android:Theme.Translucent.NoTitleBar" />
 </resources>

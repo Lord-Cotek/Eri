@@ -107,20 +107,27 @@ object Sync {
         Notices.window(app, key, alert = false)
     }
 
+    /** One check-in, and one more for each further gap there is to speak of. */
     private fun heartbeat(app: Context): Boolean {
         val store = Store(app)
-        val watching = store.unseenSince == 0L
-        val reply = Server.send(app, "heartbeat") { sentAt, _ ->
-            Envelope.heartbeat(sentAt, store.deviceId, watching, osVersion)
-        } ?: return false
-        if (reply.ok) {
+        val open = store.openGaps().filter { it.told }
+        val watching = open.none { it.reason != Gaps.Reason.HIDDEN }
+        val gaps: List<Gaps.Gap?> = store.finishedGaps() + open
+        for (gap in gaps.ifEmpty { listOf(null) }) {
+            val reply = Server.send(app, "heartbeat") { sentAt, shift ->
+                Envelope.heartbeat(sentAt, store.deviceId, watching, osVersion, gap, shift)
+            } ?: return false
+            if (!reply.ok) return ended(app, reply)
+            if (gap != null && gap.endedAt != 0L) store.gapSent(gap.key)
             store.lastCheckIn = System.currentTimeMillis()
             store.graceMinutes = reply.body.optInt("graceWindowMinutes", store.graceMinutes)
             settle(app, reply)
-            if (!reply.body.optBoolean("covenantActive", true)) stop(app, Store.Status.ENDED)
-            return true
+            if (!reply.body.optBoolean("covenantActive", true)) {
+                stop(app, Store.Status.ENDED)
+                return true
+            }
         }
-        return ended(app, reply)
+        return true
     }
 
     /** He answers on the website. What is no longer open there is let go here. */

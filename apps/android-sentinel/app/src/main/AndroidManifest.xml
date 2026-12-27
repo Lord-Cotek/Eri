@@ -9,7 +9,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -45,17 +44,22 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
-        <activity android:name="app.cotek.eri.ConsentActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@style/Eri.Clear" />
-
         <service android:name="app.cotek.eri.SentinelService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection|specialUse">
+            android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Accountability between two consenting adults. Keeps a visible notification and a check-in running while screen capture is not allowed, so that a gap is reported and never hidden." />
+                android:value="Accountability between two consenting adults. Keeps a visible notification and a check-in running, also while the accessibility permission is off, so that a gap is reported and never hidden." />
+        </service>
+
+        <!-- Pictures of the screen and nothing else: see res/xml/look.xml. -->
+        <service android:name="app.cotek.eri.LookService"
+            android:exported="true"
+            android:label="Ẹ̀rí"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/look" />
         </service>
 
         <service android:name="app.cotek.eri.CheckInJob"
