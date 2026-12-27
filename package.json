@@ -8,7 +8,7 @@
     "apps/web"
   ],
   "scripts": {
-    "build": "npm run build --workspace @eri/protocol && npm run build --workspace @eri/simulator && npm run build:local --workspace @eri/web",
+    "build": "npm run check:privacy && npm run build --workspace @eri/protocol && npm run build --workspace @eri/simulator && npm run build:local --workspace @eri/web",
     "dev": "npm run dev --workspace @eri/web",
     "start": "npm run start --workspace @eri/web",
     "lint": "npm run lint --workspace @eri/web",
@@ -21,9 +21,19 @@
     "acceptance": "node scripts/acceptance.mjs"
   },
   "devDependencies": {
-    "playwright": "^1.49.0"
+    "playwright": "^1.49.0",
+    "nodemailer": "^11.4.1"
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "next-auth": {
+      "nodemailer": "$nodemailer"
+    },
+    "next": {
+      "postcss": "^8.5.23"
+    },
+    "react-is": "^19.2.0"
   }
 }
