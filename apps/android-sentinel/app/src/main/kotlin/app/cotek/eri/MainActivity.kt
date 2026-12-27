@@ -27,7 +27,7 @@ import android.window.OnBackInvokedDispatcher
  * Everything reflective lives on the web app.
  */
 class MainActivity : Activity() {
-    private enum class Screen { WELCOME, PAIR, SETUP, HOME, ABOUT, ENDED }
+    private enum class Screen { WELCOME, PAIR, SETUP, HOME, ABOUT, LICENCES, ENDED }
 
     private lateinit var store: Store
     private var screen = Screen.WELCOME
@@ -82,7 +82,7 @@ class MainActivity : Activity() {
     }
 
     private fun fits(): Boolean = when (screen) {
-        Screen.ABOUT, Screen.PAIR -> true
+        Screen.ABOUT, Screen.LICENCES, Screen.PAIR -> true
         Screen.SETUP, Screen.HOME -> store.paired
         Screen.WELCOME -> store.status == Store.Status.NEW
         Screen.ENDED -> !store.paired && store.status != Store.Status.NEW
@@ -122,6 +122,7 @@ class MainActivity : Activity() {
             Screen.SETUP -> setup(page)
             Screen.HOME -> home(page)
             Screen.ABOUT -> about(page)
+            Screen.LICENCES -> licences(page)
             Screen.ENDED -> ended(page)
         }
         page.show(keepPlace = last == screen)
@@ -320,8 +321,16 @@ class MainActivity : Activity() {
         button("Open Devices", primary = false) { Links.open(this@MainActivity, Links.devices()) }
         link("Privacy", top = 16) { Links.open(this@MainActivity, Links.privacy()) }
         link("Terms", top = 0) { Links.open(this@MainActivity, Links.terms()) }
-        text("Version ${Config.VERSION}, classifier ${Classifier.VERSION}.\n\nThe classifier is built from nsfwjs, © Infinite Red, MIT licence, and open_nsfw, © Yahoo Inc., BSD licence. It runs on ONNX Runtime, © Microsoft, MIT licence. Signing by Tink, © Google, Apache licence. Type: IBM Plex Mono and Playfair Display, SIL Open Font Licence.\n\nA COTEK product.", R.color.muted, 11f, 20)
+        link("Licences", top = 0) { go(Screen.LICENCES) }
+        text("Version ${Config.VERSION}, classifier ${Classifier.VERSION}.\n\nThe classifier is built from nsfwjs, © Infinite Red, MIT licence, and open_nsfw, © Yahoo Inc., BSD licence. It runs on ONNX Runtime, © Microsoft, MIT licence. Signing by Tink, © Google, Apache licence. Type: IBM Plex Mono, Playfair Display and JetBrains Mono, SIL Open Font Licence.\n\nA COTEK product.", R.color.muted, 11f, 20)
         button("Back", top = 24) { go(first()) }
+    }
+
+    private fun licences(page: Page) = with(page) {
+        eyebrow("Licences", top = 0)
+        title("What this app is built from.")
+        text(assets.open("licences.txt").use { it.readBytes().toString(Charsets.UTF_8) }, R.color.muted, 11f, 20)
+        button("Back", top = 24) { go(Screen.ABOUT) }
     }
 
     private fun ended(page: Page) = with(page) {
@@ -374,6 +383,7 @@ class MainActivity : Activity() {
     private fun previous(): Screen? = when (screen) {
         Screen.PAIR -> if (store.status == Store.Status.NEW) Screen.WELCOME else Screen.ENDED
         Screen.ABOUT -> first()
+        Screen.LICENCES -> Screen.ABOUT
         Screen.SETUP -> if (store.ready) Screen.HOME else null
         else -> null
     }
