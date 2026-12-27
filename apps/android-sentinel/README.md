@@ -84,6 +84,28 @@ are on a screen.
 | One picture in a post | 52% | 97% |
 | One of four in a post | 6% | 80% |
 
+A chat has no plain lines to cut along, because its wallpaper is a drawing or a slow
+change of colours, and a gallery has only a hair between its pictures. Since 0.3.0 both
+are found for what they are. The same measurement, on made-up screens (`layouts.py`) with
+100 stand-ins each:
+
+| Where the picture was | 0.2.0 | 0.3.0 |
+|---|---|---|
+| A photo in a WhatsApp-like chat | 55% | 91% |
+| A photo in a Telegram-like chat | 23% | 89% |
+| Opened, in a chat or a gallery | 100% | 100% |
+| One small picture in a gallery grid | 51% | 71% |
+| Four small pictures in a gallery grid | 74% | 82% |
+| Video across an upright phone | 94% | 94% |
+| Video with the phone on its side | 88% | 88% |
+| Video filling an upright phone | 71% | 69% |
+
+In a gallery one doubtful little picture is not enough: it takes two, or one beyond
+doubt (0.9), because a grid of family photos is where a wrong flag would hurt most. Some
+of the videos were darkened to a third, and some had their controls showing. A real
+video gets a new chance every four seconds. The real apps have not been drawn here, only
+their look.
+
 It also looks every 4 seconds instead of 9, skips a screen that has not moved, and takes
 two hits within 30 seconds, instead of 12, of the same picture or the next one down.
 

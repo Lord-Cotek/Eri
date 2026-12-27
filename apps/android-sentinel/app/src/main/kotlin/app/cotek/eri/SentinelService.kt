@@ -96,13 +96,17 @@ class SentinelService : Service() {
      * again. Android remembers when that was, so it can be said afterwards.
      */
     private fun stoppedBefore() {
+        if (store.exitSeen == 0L) {
+            // The first time this version runs. What ended an older one is not looked into.
+            store.exitSeen = System.currentTimeMillis()
+            return
+        }
         val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val last = manager.getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return
         if (last.timestamp <= store.exitSeen) return
-        val before = store.exitSeen
         store.exitSeen = last.timestamp
         val updated = packageManager.getPackageInfo(packageName, 0).lastUpdateTime
-        if (before == 0L || !store.paired || !store.ready || last.reason != ApplicationExitInfo.REASON_USER_REQUESTED) return
+        if (!store.paired || !store.ready || last.reason != ApplicationExitInfo.REASON_USER_REQUESTED) return
         // An update stops it too, for a moment.
         if (kotlin.math.abs(updated - last.timestamp) < Gaps.STOPPED_AFTER) return
         if (System.currentTimeMillis() - last.timestamp < Gaps.STOPPED_AFTER) return
@@ -210,6 +214,7 @@ class SentinelService : Service() {
 
     /** Quiet must never be mistaken for having seen nothing, so what it did not see is counted and said. */
     private fun account(now: Long, passed: Long) {
+        if (eyes != Gaps.Eyes.OFF && !store.allowed) store.allowed = true
         val change = gaps.use(now, passed, eyes, store.allowed)
         if (change.finished.isNotEmpty()) store.finishGaps(change.finished)
         if (change.save) store.saveOpenGaps(gaps.open)
