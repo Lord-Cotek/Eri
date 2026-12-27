@@ -130,6 +130,9 @@ fun main(args: Array<String>) {
             check("three minutes without a picture is said", g.go(Gaps.Eyes.BLOCKED, 3 * MIN).said() == 1)
             check("switched off after that is another gap", g.go(Gaps.Eyes.OFF, 30_000).let { it.over().single().reason == Gaps.Reason.BLOCKED && it.said() == 2 } && g.open.single().reason == Gaps.Reason.OFF)
             check("switched on again but not yet looking is still off", g.go(Gaps.Eyes.BLOCKED, 10_000).said() == 0 && g.open.single().reason == Gaps.Reason.OFF)
+            check("a moment of that is not stuck", !g.stuck)
+            check("held back by Android for longer is no longer his", g.go(Gaps.Eyes.BLOCKED, 40_000).over().single().reason == Gaps.Reason.OFF && g.open.single().reason == Gaps.Reason.BLOCKED && g.stuck)
+            check("one look is enough to be past it", g.go(Gaps.Eyes.SEEING, step).said() == 0 && !g.stuck && g.open.isEmpty())
         }
         Gaps(emptyList()).let { g ->
             check("a visit to the bank is nothing", g.go(Gaps.Eyes.HIDDEN, 6 * MIN).said() == 0 && g.go(Gaps.Eyes.SEEING, 6 * MIN).said() == 0 && g.open.isEmpty())

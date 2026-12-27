@@ -85,7 +85,7 @@ class SentinelService : Service() {
     private fun show() {
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         try {
-            startForeground(Notices.RUNNING, Notices.running(this, LookService.on(this)), type)
+            startForeground(Notices.RUNNING, Notices.running(this, LookService.on(this), stuck), type)
         } catch (_: IllegalStateException) {
             // Android will not have it from the background just now. The next tick tries again.
         }
@@ -156,6 +156,11 @@ class SentinelService : Service() {
             show()
         }
         account(now, passed)
+        if (stuck != gaps.stuck) {
+            stuck = gaps.stuck
+            show()
+            if (stuck && store.ready) Notices.askAgain(this) else if (!stuck && LookService.on(this)) Notices.clearAsk(this)
+        }
         if (now - seenUntil > Judge.CONFIRM_WITHIN) stillGoing()
         // Android may hold the next try back for minutes, and he is using the phone now.
         if (now - triedAt >= TRY_AGAIN && (store.finishedGaps().isNotEmpty() || store.queue().isNotEmpty())) {
@@ -284,6 +289,7 @@ class SentinelService : Service() {
         (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(online)
         loop.post {
             looking = false
+            stuck = false
             store.saveOpenGaps(gaps.open)
             classifier?.close()
             classifier = null
@@ -303,6 +309,11 @@ class SentinelService : Service() {
         /** Whether it can see the screen right now. Read by the first screen. */
         @Volatile
         var looking = false
+            private set
+
+        /** On in Android's settings, and Android gives it nothing all the same. */
+        @Volatile
+        var stuck = false
             private set
 
         fun start(context: Context) = launch(context, Intent(context, SentinelService::class.java))

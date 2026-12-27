@@ -38,10 +38,16 @@ object Notices {
         )
     }
 
-    fun running(context: Context, on: Boolean): Notification =
+    fun running(context: Context, on: Boolean, stuck: Boolean): Notification =
         builder(context, CHANNEL_RUNNING)
             .setContentTitle("Ẹ̀rí is running. You installed this.")
-            .setContentText(if (on) "It looks at the screen while you use this phone." else "It is switched off. Tap to switch it on.")
+            .setContentText(
+                when {
+                    !on -> "It is switched off. Tap to switch it on."
+                    stuck -> "Android has stopped it from looking. Tap to put it right."
+                    else -> "It looks at the screen while you use this phone."
+                },
+            )
             .setContentIntent(if (on) open(context) else ask(context))
             .setOngoing(true)
             .setShowWhen(false)
@@ -55,6 +61,19 @@ object Notices {
             .setContentText("While you use this phone, that is counted and reported.")
             .setStyle(Notification.BigTextStyle().bigText("While you use this phone, that is counted and reported: that it was off, and for how long. Tap to switch it on."))
             .setContentIntent(ask(context))
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .build(),
+    )
+
+    /** Android can cut a running permission off, and still show it as on. */
+    fun askAgain(context: Context) = manager(context).notify(
+        ASK,
+        builder(context, CHANNEL_ASK)
+            .setContentTitle("Ẹ̀rí cannot see the screen")
+            .setContentText("Switch it off and on again in Android's settings.")
+            .setStyle(Notification.BigTextStyle().bigText("Android has stopped it from looking. Switch it off and on again in Android's settings. Tap to see how."))
+            .setContentIntent(open(context))
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .build(),

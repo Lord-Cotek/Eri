@@ -116,7 +116,7 @@ class MainActivity : Activity() {
 
     /** What the page depends on, so it is only redrawn when something is different. */
     private fun standing(): String = listOf(
-        store.status, LookService.on(this), SentinelService.looking, store.openGaps().map { listOf(it.reason, it.minutes, it.told) }, store.lastCheckIn, store.windows().size, store.queue().size,
+        store.status, LookService.on(this), SentinelService.looking, SentinelService.stuck, store.openGaps().map { listOf(it.reason, it.minutes, it.told) }, store.lastCheckIn, store.windows().size, store.queue().size,
         notificationsOn(), unrestricted(), AppSwitches.allowed(this), (System.currentTimeMillis() - store.lastCheckIn) / 60_000,
     ).joinToString()
 
@@ -313,7 +313,13 @@ class MainActivity : Activity() {
         mark()
         val on = LookService.on(this@MainActivity)
         eyebrow("This phone")
-        title(if (on) "Ẹ̀rí can see the screen." else "Ẹ̀rí is switched off.")
+        val stuck = on && SentinelService.stuck
+        title(if (stuck) "Ẹ̀rí cannot see the screen." else if (on) "Ẹ̀rí can see the screen." else "Ẹ̀rí is switched off.")
+        if (stuck) {
+            body("Android has stopped it from looking, though its switch is still on. While you use the phone like this, it is counted and reported as Android's doing, not yours.")
+            body("1. Open the setting and find Ẹ̀rí.\n2. Switch it off, then on again, and press Allow.\n3. Come back here.")
+            button("Open the setting") { openAllow() }
+        }
         if (!on) {
             body("While you use the phone like this, it is counted and reported: that it was off, and for how long.")
             button("Switch it on") { go(Screen.ALLOW) }

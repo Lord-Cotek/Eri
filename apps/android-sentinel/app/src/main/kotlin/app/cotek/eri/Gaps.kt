@@ -50,6 +50,10 @@ class Gaps(saved: List<Gap>) {
     private var hidden: Gap? = saved.firstOrNull { it.reason == Reason.HIDDEN }
     private var seen = 0L
     private var savedAt = 0L
+    private var blockedFor = 0L
+
+    /** Switched on, and Android has not let it look for a while. Only he can put that right. */
+    val stuck: Boolean get() = blockedFor >= STUCK_AFTER
 
     val open: List<Gap> get() = listOfNotNull(blind, hidden)
 
@@ -72,13 +76,15 @@ class Gaps(saved: List<Gap>) {
             Eyes.BLOCKED -> Reason.BLOCKED
             else -> null
         }
+        blockedFor = if (eyes == Eyes.BLOCKED) blockedFor + passed else 0L
         if (reason == null) {
             blind?.let { if (it.told) { finished += it.copy(endedAt = now); say = true } }
             blind = null
         } else {
             val before = blind
-            // Switched off while it was blocked is his doing from then on.
-            val same = before != null && (before.reason == reason || before.reason == Reason.STOPPED || before.reason == Reason.OFF)
+            // Switched off while it was blocked is his doing from then on. Switched on again, and
+            // held back by Android for longer than a moment, is no longer his.
+            val same = before != null && (before.reason == reason || before.reason == Reason.STOPPED || (before.reason == Reason.OFF && !stuck))
             if (before != null && !same && before.told) { finished += before.copy(endedAt = now); say = true }
             val gap = (if (same) before!! else Gap(UUID.randomUUID().toString(), reason, now)).let { it.copy(used = it.used + passed, lastAt = now) }
             val enough = when {
@@ -118,6 +124,7 @@ class Gaps(saved: List<Gap>) {
         /** Long enough to notice a slip of the finger and undo it. */
         const val OFF_AFTER = 30_000L
         const val BLOCKED_AFTER = 3 * 60_000L
+        const val STUCK_AFTER = 30_000L
         const val FINDING_HIS_WAY = 10 * 60_000L
 
         /** A bank app or a password is hidden too, so it takes more than a visit. */
