@@ -21,29 +21,50 @@ const REASONS: Record<string, string> = {
   NOT_YOURS: "That is not your event.",
   ALREADY_RESOLVED: "That event has already been settled.",
   WINDOW_EXPIRED: "The window closed. It has been reported as it stands.",
+  COVENANT_ENDED: "That covenant has ended. Nothing further is sent to him.",
   ILLEGAL: "That cannot be done to this event.",
 };
 
-export type DiscloseState = ActionState & { crisis?: string };
+export type ResolveState = ActionState & {
+  /** Set when his words read as a crisis. Nothing has been sent yet. */
+  crisis?: { message: string; note: string };
+};
 
-export async function discloseAction(_prev: DiscloseState, formData: FormData): Promise<DiscloseState> {
+/**
+ * The tripwire runs before anything is recorded: a man who writes that he
+ * cannot go on is shown people to call before anything else happens.
+ *
+ * It does not get to keep his words from his ally. It used to, and the window
+ * then ran out behind the warning, so a man who reached for his friend at his
+ * worst moment was reported to that friend as having said nothing. Once he has
+ * seen the numbers he can send exactly what he wrote (`confirmed`).
+ */
+function stopForCrisis(formData: FormData, note: string): ResolveState | null {
+  if (formData.get("confirmed") === "yes") return null;
+  const check = checkForCrisis(note);
+  return check.crisis ? { crisis: { message: check.response, note } } : null;
+}
+
+async function resolve(action: "DISCLOSE" | "CONTEST", formData: FormData): Promise<ResolveState> {
   const userId = await currentUserId();
   if (!userId) return { error: "Sign in first." };
 
   const eventId = String(formData.get("eventId") ?? "");
   const note = String(formData.get("note") ?? "").slice(0, DISCLOSURE_NOTE_MAX_LENGTH);
 
-  // The tripwire runs before anything is recorded. A man in crisis needs a
-  // person, not a successful form submission.
-  const check = checkForCrisis(note);
-  if (check.crisis) return { crisis: check.response };
+  const stopped = stopForCrisis(formData, note);
+  if (stopped) return stopped;
 
-  const result = await resolveBySubject({ eventId, subjectId: userId, action: "DISCLOSE", note });
+  const result = await resolveBySubject({ eventId, subjectId: userId, action, note });
   if (!result.ok) return { error: REASONS[result.reason] ?? "That did not work." };
 
   revalidatePath("/subject");
   revalidatePath("/ally");
   return { ok: true };
+}
+
+export async function discloseAction(_prev: ResolveState, formData: FormData): Promise<ResolveState> {
+  return resolve("DISCLOSE", formData);
 }
 
 /**
@@ -52,20 +73,6 @@ export async function discloseAction(_prev: DiscloseState, formData: FormData): 
  * This is not a dismissal and the form says so before he presses it. The event
  * becomes CONTESTED and the ally is told, labelled as contested.
  */
-export async function contestAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const userId = await currentUserId();
-  if (!userId) return { error: "Sign in first." };
-
-  const eventId = String(formData.get("eventId") ?? "");
-  const note = String(formData.get("note") ?? "").slice(0, DISCLOSURE_NOTE_MAX_LENGTH);
-
-  const check = checkForCrisis(note);
-  if (check.crisis) return { error: check.response };
-
-  const result = await resolveBySubject({ eventId, subjectId: userId, action: "CONTEST", note });
-  if (!result.ok) return { error: REASONS[result.reason] ?? "That did not work." };
-
-  revalidatePath("/subject");
-  revalidatePath("/ally");
-  return { ok: true };
+export async function contestAction(_prev: ResolveState, formData: FormData): Promise<ResolveState> {
+  return resolve("CONTEST", formData);
 }

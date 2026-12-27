@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ALLY_OUTCOME_COPY, EVENT_CATEGORY_LABELS } from "@eri/protocol";
 
@@ -6,9 +7,9 @@ import { Shell } from "@/components/Shell";
 import { StillHereButton } from "@/components/StillHereButton";
 import { Card, Eyebrow, Notice, TONE_TEXT, type Tone } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
-import { allyCovenant, displayName } from "@/lib/covenant";
+import { allyCovenants, displayName } from "@/lib/covenant";
 import { allyTimeline, coverageFor, latestDigest, openSilences } from "@/lib/queries";
-import { dayAndTime, longDate } from "@/lib/time";
+import { dayAndTime, longDate, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
 export const metadata: Metadata = { title: "Ally", robots: { index: false } };
@@ -28,18 +29,28 @@ const OUTCOME_TONE: Record<"DISCLOSED" | "CONTESTED" | "LAPSED", Tone> = {
  * than a list. The timeline is underneath it, sober and small, and it contains
  * resolved events only. There is nothing on this page during a grace window.
  */
-export default async function AllyPage() {
+export default async function AllyPage(props: { searchParams: Promise<{ with?: string; declined?: string }> }) {
+  const query = await props.searchParams;
   const userId = await currentUserId();
   if (!userId) redirect("/signin?callbackUrl=/ally");
 
-  const covenant = await allyCovenant(userId);
+  // Usually one. A man asked by two friends sees one at a time and picks.
+  const covenants = await allyCovenants(userId);
+  const covenant = covenants.find((candidate) => candidate.id === query.with) ?? covenants[0];
+
+  const declinedNotice = query.declined ? (
+    <div className="mb-10 max-w-prose">
+      <Notice tone="steel">You declined. He has been told, and nothing else will happen.</Notice>
+    </div>
+  ) : null;
 
   if (!covenant) {
     return (
       <Shell active="/ally" showSimulator={simulatorEnabled()}>
+        {declinedNotice}
         <div className="rise max-w-prose">
           <Eyebrow>Ally</Eyebrow>
-          <h1 className="mt-5 font-serif text-3xl">Nobody has asked you yet.</h1>
+          <h1 className="mt-5 font-serif text-3xl">{query.declined ? "You are nobody's ally right now." : "Nobody has asked you yet."}</h1>
           <p className="mt-4 text-sm text-muted">
             An ally is invited by the man himself. If someone has asked you, the invitation arrived by email
             with a link.
@@ -50,6 +61,8 @@ export default async function AllyPage() {
   }
 
   const subject = displayName(covenant.subject);
+  // His clock, not the ally's: a late hour is late where he is.
+  const zone = zoneOf(covenant.subject);
 
   if (covenant.status === "REVOKED") {
     return (
@@ -57,12 +70,14 @@ export default async function AllyPage() {
         <div className="rise max-w-prose">
           <Eyebrow>Ended</Eyebrow>
           <h1 className="mt-5 font-serif text-3xl">
-            {covenant.revokedBy === "SUBJECT" ? `${subject} ended the covenant.` : "This covenant has ended."}
+            {covenant.revokedBy === "SUBJECT" ? `${subject} ended the covenant.` : `You stepped down as ${subject}'s ally.`}
           </h1>
           <p className="mt-4 text-sm text-muted">
-            {covenant.revokedAt ? `On ${longDate(covenant.revokedAt)}. ` : ""}
-            He was within his rights to do that at any time, and you were told because he did. No further
-            events will reach you.
+            {covenant.revokedAt ? `On ${longDate(covenant.revokedAt, zone)}. ` : ""}
+            {covenant.revokedBy === "SUBJECT"
+              ? "He was within his rights to do that at any time, and you were told because he did. "
+              : "You were within your rights to do that at any time, and he was told because you did. "}
+            No further events will reach you.
           </p>
           <p className="mt-4 text-sm text-muted">
             The record of what came before is not deleted. Nothing here is.
@@ -73,15 +88,33 @@ export default async function AllyPage() {
   }
 
   const [digest, timeline, silences, coverage] = await Promise.all([
-    latestDigest(covenant.id),
+    latestDigest(covenant.id, userId),
     allyTimeline(covenant.id, userId),
-    openSilences(covenant.subjectId),
+    openSilences(covenant.id),
     coverageFor(covenant.id),
   ]);
 
   return (
     <Shell active="/ally" showSimulator={simulatorEnabled()}>
+      {declinedNotice}
       <div className="rise space-y-12">
+        {covenants.length > 1 && (
+          <nav aria-label="Whose ally" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            {covenants.map((candidate) => (
+              <Link
+                key={candidate.id}
+                href={`/ally?with=${candidate.id}`}
+                aria-current={candidate.id === covenant.id ? "page" : undefined}
+                className={
+                  candidate.id === covenant.id ? "text-steel" : "text-muted underline-offset-4 hover:text-ink hover:underline"
+                }
+              >
+                {displayName(candidate.subject)}
+              </Link>
+            ))}
+          </nav>
+        )}
+
         {/* ── The question. The top of the page, always. ───────────── */}
         <section>
           <Eyebrow>Ask him this week</Eyebrow>
@@ -90,7 +123,7 @@ export default async function AllyPage() {
               <h1 className="font-serif text-2xl leading-snug">{digest.questionText}</h1>
               <p className="mt-6 text-sm text-muted">{digest.summaryText}</p>
               <div className="mt-6 border-t border-border pt-4">
-                <StillHereButton digestId={digest.id} />
+                <StillHereButton key={digest.id} digestId={digest.id} acknowledged={digest.acknowledged} />
               </div>
             </Card>
           ) : (
@@ -112,7 +145,7 @@ export default async function AllyPage() {
                 .filter((s) => s.severity === "ALERT")
                 .map((silence) => (
                   <Notice key={silence.id} tone="alert">
-                    {silence.device.label} has not reported since {dayAndTime(silence.startedAt)}. That may be a
+                    {silence.device.label} has not reported since {dayAndTime(silence.startedAt, zone)}. That may be a
                     flat battery, a lost phone, or the app being gone. Ẹ̀rí cannot tell which.
                   </Notice>
                 ))}
@@ -122,10 +155,18 @@ export default async function AllyPage() {
 
         {/* ── The timeline. Resolved events only. ──────────────────── */}
         <section>
-          <div className="flex items-baseline justify-between gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <Eyebrow>What has been reported</Eyebrow>
-            <span className="text-xs text-muted">Category and time only. Never the content.</span>
+            <span className="text-xs text-muted">Category and time only, on his clock. Never the content.</span>
           </div>
+
+          {!coverage.hasDevices && (
+            <div className="mt-4">
+              <Notice tone="alert">
+                None of {subject}&apos;s devices is registered right now, so nothing can be reported from here.
+              </Notice>
+            </div>
+          )}
 
           {coverage.caveats.length > 0 && (
             <div className="mt-4 space-y-3">
@@ -152,7 +193,7 @@ export default async function AllyPage() {
                     <span className={`text-sm ${TONE_TEXT[OUTCOME_TONE[entry.state]]}`}>
                       {ALLY_OUTCOME_COPY[entry.state]}
                     </span>
-                    <span className="font-mono text-xs text-muted">{dayAndTime(entry.occurredAt)}</span>
+                    <span className="font-mono text-xs text-muted">{dayAndTime(entry.occurredAt, zone)}</span>
                   </div>
 
                   <p className="mt-2 text-xs uppercase tracking-[0.15em] text-muted">

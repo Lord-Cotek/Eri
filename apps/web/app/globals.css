@@ -40,7 +40,7 @@
   --font-display: var(--font-playfair), Georgia, serif;
   /* IBM Plex Mono, not DM Mono. DM Mono has no glyphs for ẹ ọ Ẹ Ọ and so
      cannot render this app's own name, or Ẹlẹ́rìí's. */
-  --font-mono: var(--font-plex-mono), "IBM Plex Mono", "DM Mono", ui-monospace, monospace;
+  --font-mono: var(--font-yoruba), var(--font-plex-mono), "IBM Plex Mono", "DM Mono", ui-monospace, monospace;
 }
 
 @layer base {

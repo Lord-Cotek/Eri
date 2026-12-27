@@ -20,7 +20,7 @@
 
 import "server-only";
 
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 
 import { blank } from "@/lib/env";
 
@@ -73,7 +73,7 @@ async function sendViaResend(mail: Mail, apiKey: string): Promise<boolean> {
 /* SMTP                                                                */
 /* ------------------------------------------------------------------ */
 
-let transport: nodemailer.Transporter | null = null;
+let transport: Transporter | null = null;
 
 async function sendViaSmtp(mail: Mail, server: string): Promise<boolean> {
   try {

@@ -1,11 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  experimental: {
-    // Runs instrumentation.ts at server start, which validates required
-    // configuration and refuses to boot without it.
-    instrumentationHook: true,
-  },
   eslint: {
     // Lint is a separate step (`npm run lint`); a lint warning should not fail
     // the typecheck build that acceptance criterion 9 turns on.
@@ -13,6 +8,19 @@ const nextConfig = {
   },
   async headers() {
     return [
+      {
+        // Every page. An invitation link is a credential, so its address never
+        // travels to another site; and no other site may frame a page with
+        // "End the covenant" on it.
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+          { key: "Referrer-Policy", value: "same-origin" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
       {
         source: "/api/v1/sentinel/:path*",
         headers: [

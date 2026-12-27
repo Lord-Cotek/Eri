@@ -13,7 +13,7 @@
  *
  * The other rule this module enforces: **the ally is told nothing during the
  * grace window.** Not that an event is pending, not a count, not a hint.
- * `notifyAllyOfResolution` refuses to run on a PENDING event.
+ * `recordResolutionForAlly` refuses to run on a PENDING event.
  */
 
 import "server-only";
@@ -36,8 +36,10 @@ export type NotifyInput = {
   digestId?: string;
   /** Subject line if this goes out by email. Defaults to a neutral one. */
   subject?: string;
-  db?: Db;
 };
+
+/** A recorded notification whose email has not been attempted yet. */
+export type Delivery = { notificationId: string; to: string; subject: string; text: string } | null;
 
 /* ------------------------------------------------------------------ */
 /* Delivery                                                            */
@@ -47,6 +49,49 @@ export type NotifyInput = {
  * Delivery is `lib/mailer.ts`'s problem — Resend or SMTP, decided there.
  * This module's job is the record and the copy.
  */
+
+/**
+ * Write the in-app record, inside whatever transaction the caller is in.
+ *
+ * Kept apart from the email because an email is a network call: made inside a
+ * transaction, a slow mail server holds the transaction open until the database
+ * gives up on it — and rolls back the very thing the man was just emailed
+ * about. Record inside, `deliver` after the commit.
+ */
+export async function recordNotification(db: Db, input: NotifyInput): Promise<Delivery> {
+  const record = await db.notification.create({
+    data: {
+      userId: input.userId,
+      kind: input.kind,
+      body: input.body,
+      eventId: input.eventId ?? null,
+      covenantId: input.covenantId ?? null,
+      digestId: input.digestId ?? null,
+    },
+  });
+
+  const user = await db.user.findUnique({ where: { id: input.userId }, select: { email: true } });
+  if (!user?.email) return null;
+  return { notificationId: record.id, to: user.email, subject: input.subject ?? "Ẹ̀rí", text: input.body };
+}
+
+/** Try to email recorded notifications. Returns whether every one was accepted. */
+export async function deliver(...deliveries: Delivery[]): Promise<boolean> {
+  const results = await Promise.all(
+    deliveries.map(async (delivery) => {
+      if (!delivery) return false;
+      const sent = await sendMail({ to: delivery.to, subject: delivery.subject, text: delivery.text });
+      if (sent) {
+        await prisma.notification.updateMany({
+          where: { id: delivery.notificationId },
+          data: { emailedAt: new Date() },
+        });
+      }
+      return sent;
+    }),
+  );
+  return results.every(Boolean);
+}
 
 /**
  * Record a notification and try to deliver it.
@@ -60,27 +105,7 @@ export type NotifyInput = {
  * silently failed is worse off than one told it failed.
  */
 export async function notify(input: NotifyInput): Promise<boolean> {
-  const db = input.db ?? prisma;
-
-  const record = await db.notification.create({
-    data: {
-      userId: input.userId,
-      kind: input.kind,
-      body: input.body,
-      eventId: input.eventId ?? null,
-      covenantId: input.covenantId ?? null,
-      digestId: input.digestId ?? null,
-    },
-  });
-
-  const user = await db.user.findUnique({ where: { id: input.userId }, select: { email: true } });
-  if (!user?.email) return false;
-
-  const sent = await sendMail({ to: user.email, subject: input.subject ?? "Ẹ̀rí", text: input.body });
-  if (sent) {
-    await db.notification.update({ where: { id: record.id }, data: { emailedAt: new Date() } });
-  }
-  return sent;
+  return deliver(await recordNotification(prisma, input));
 }
 
 /* ------------------------------------------------------------------ */
@@ -89,9 +114,9 @@ export async function notify(input: NotifyInput): Promise<boolean> {
 
 export const COPY = {
   /** To the SUBJECT, and nobody else, the moment an event lands. */
-  eventPending(category: EventCategory, occurredAt: Date, windowMinutes: number): string {
+  eventPending(occurredAt: Date, windowMinutes: number, zone: string): string {
     return [
-      `Something was flagged at ${clockTime(occurredAt)}.`,
+      `Something was flagged at ${clockTime(occurredAt, zone)}.`,
       "",
       "Do you want to tell him yourself?",
       "",
@@ -100,11 +125,16 @@ export const COPY = {
   },
 
   /** To the ALLY, only once the event has resolved. */
-  eventResolved(state: Exclude<EventState, "PENDING">, category: EventCategory, occurredAt: Date): string {
+  eventResolved(
+    state: Exclude<EventState, "PENDING">,
+    category: EventCategory,
+    occurredAt: Date,
+    zone: string,
+  ): string {
     return [
       ALLY_OUTCOME_COPY[state],
       "",
-      `${EVENT_CATEGORY_LABELS[category]} — ${clockTime(occurredAt)}, ${longDate(occurredAt)}.`,
+      `${EVENT_CATEGORY_LABELS[category]} — ${clockTime(occurredAt, zone)}, ${longDate(occurredAt, zone)}.`,
     ].join("\n");
   },
 
@@ -158,6 +188,25 @@ export const COPY = {
     ].join("\n");
   },
 
+  /** An ally stepping down. The subject is told in the same moment. */
+  allySteppedDown(allyName: string): string {
+    return `${allyName} has stepped down as your ally.`;
+  },
+
+  /**
+   * To the ALLY. A retired device never goes silent — it has stopped being
+   * expected — so without this, retiring one would be a way to leave quietly.
+   */
+  deviceRetired(subjectName: string, deviceLabel: string, remaining: number): string {
+    return [
+      `${subjectName} retired a device: ${deviceLabel}. It will not report again.`,
+      "",
+      remaining === 0
+        ? "None of his devices is reporting now. Until he adds one, nothing can reach you."
+        : `${remaining} of his devices ${remaining === 1 ? "is" : "are"} still registered.`,
+    ].join("\n");
+  },
+
   covenantDeclined(allyName: string): string {
     return `${allyName} declined the covenant.`;
   },
@@ -187,41 +236,45 @@ const KIND_FOR_STATE: Record<Exclude<EventState, "PENDING">, NotificationKind> =
 };
 
 /**
- * Tell the ally an event resolved.
+ * Record, for the ally, that an event resolved.
  *
  * This is the *only* path by which an event reaches an ally. It throws on a
  * PENDING event rather than returning quietly, so a future caller that gets the
  * ordering wrong fails loudly in development instead of leaking a pending
  * event into the ally's view.
+ *
+ * Written in the caller's transaction, alongside the resolution itself, so an
+ * event can never be marked as reported without the report existing. The caller
+ * passes what it returns to `deliver` once that transaction has committed.
  */
-export async function notifyAllyOfResolution(input: {
-  allyId: string | null;
-  eventId: string;
-  covenantId: string;
-  state: EventState;
-  category: EventCategory;
-  occurredAt: Date;
-  disclosureNote?: string | null;
-  db?: Db;
-}): Promise<void> {
+export async function recordResolutionForAlly(
+  db: Db,
+  input: {
+    allyId: string | null;
+    eventId: string;
+    covenantId: string;
+    state: EventState;
+    category: EventCategory;
+    occurredAt: Date;
+    /** The subject's zone: a late hour is late where he is. */
+    zone: string;
+    disclosureNote?: string | null;
+  },
+): Promise<Delivery> {
   if (input.state === "PENDING") {
-    throw new Error("notifyAllyOfResolution called on a PENDING event — the ally sees nothing during the window");
+    throw new Error("recordResolutionForAlly called on a PENDING event — the ally sees nothing during the window");
   }
-  if (!input.allyId) return;
+  if (!input.allyId) return null;
 
-  const state = input.state as Exclude<EventState, "PENDING">;
-  const body =
-    input.state === "DISCLOSED" && input.disclosureNote
-      ? `${COPY.eventResolved(state, input.category, input.occurredAt)}\n\nHe wrote:\n"${input.disclosureNote}"`
-      : COPY.eventResolved(state, input.category, input.occurredAt);
+  const outcome = COPY.eventResolved(input.state, input.category, input.occurredAt, input.zone);
+  const body = input.disclosureNote ? `${outcome}\n\nHe wrote:\n"${input.disclosureNote}"` : outcome;
 
-  await notify({
+  return recordNotification(db, {
     userId: input.allyId,
-    kind: KIND_FOR_STATE[state],
+    kind: KIND_FOR_STATE[input.state],
     body,
     eventId: input.eventId,
     covenantId: input.covenantId,
     subject: "Ẹ̀rí — an event resolved",
-    db: input.db,
   });
 }

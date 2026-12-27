@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { GraceWindowForm, RevokeForm } from "@/components/SettingsForms";
+import { GraceWindowForm, NameForm, RevokeForm } from "@/components/SettingsForms";
 import { Shell } from "@/components/Shell";
 import { SignOutButton } from "@/components/SignInForm";
 import { Eyebrow, Notice } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
-import { TERMS_VERSION, allyCovenant, displayName, endedCovenant, subjectCovenant } from "@/lib/covenant";
-import { crisisResources } from "@/lib/elerii/safety";
-import { longDate } from "@/lib/time";
+import { allyCovenants, displayName, endedCovenant, subjectCovenant } from "@/lib/covenant";
+import { crisisResources } from "@/lib/env";
+import { prisma } from "@/lib/prisma";
+import { longDate, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
 export const metadata: Metadata = { title: "Settings", robots: { index: false } };
@@ -18,12 +20,15 @@ export default async function SettingsPage() {
   const userId = await currentUserId();
   if (!userId) redirect("/signin?callbackUrl=/settings");
 
-  const [asSubject, asAlly, ended] = await Promise.all([
+  const [me, asSubject, alliances, ended] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { name: true, timeZone: true } }),
     subjectCovenant(userId),
-    allyCovenant(userId),
+    allyCovenants(userId),
     endedCovenant(userId),
   ]);
   const crisis = crisisResources();
+  const zone = zoneOf(me);
+  const asAlly = alliances.filter((covenant) => covenant.status === "ACTIVE");
 
   return (
     <Shell active="/settings" showSimulator={simulatorEnabled()}>
@@ -31,11 +36,14 @@ export default async function SettingsPage() {
         <section className="max-w-prose">
           <Eyebrow>Settings</Eyebrow>
           <h1 className="mt-5 font-serif text-3xl">Your covenant.</h1>
+          <div className="mt-8">
+            <NameForm current={me?.name ?? null} />
+          </div>
         </section>
 
         {asSubject?.status === "ACTIVE" && (
           <>
-            <section>
+            <section className="border-t border-border pt-10">
               <Eyebrow>Grace window</Eyebrow>
               <div className="mt-5">
                 <GraceWindowForm
@@ -48,12 +56,12 @@ export default async function SettingsPage() {
             <section className="border-t border-border pt-10">
               <Eyebrow>Ending it</Eyebrow>
               <p className="mt-4 max-w-prose text-sm text-muted">
-                You signed version {TERMS_VERSION} of the terms
-                {asSubject.subjectSignedAt ? ` on ${longDate(asSubject.subjectSignedAt)}` : ""}. You may end
+                You signed version {asSubject.termsVersion} of the terms
+                {asSubject.subjectSignedAt ? ` on ${longDate(asSubject.subjectSignedAt, zone)}` : ""}. You may end
                 this at any time.
               </p>
               <div className="mt-6">
-                <RevokeForm covenantId={asSubject.id} allyName={displayName(asSubject.ally)} />
+                <RevokeForm covenantId={asSubject.id} allyName={displayName(asSubject.ally)} as="subject" />
               </div>
             </section>
           </>
@@ -62,23 +70,23 @@ export default async function SettingsPage() {
         {asSubject?.status === "PENDING" && (
           <section>
             <Notice tone="steel">
-              Your ally has not signed yet. Settings become available once he has.
+              Your ally has not signed yet. The rest of the settings become available once he has.
             </Notice>
           </section>
         )}
 
-        {asAlly?.status === "ACTIVE" && (
-          <section className="border-t border-border pt-10">
+        {asAlly.map((covenant) => (
+          <section key={covenant.id} className="border-t border-border pt-10">
             <Eyebrow>You are an ally</Eyebrow>
             <p className="mt-4 max-w-prose text-sm text-muted">
-              You stand with {displayName(asAlly.subject)}. You may step down at any time, and he will be told
-              immediately when you do.
+              You stand with {displayName(covenant.subject)} and may step down at any time. He will be told immediately
+              when you do.
             </p>
             <div className="mt-6">
-              <RevokeForm covenantId={asAlly.id} allyName={displayName(asAlly.subject)} />
+              <RevokeForm covenantId={covenant.id} allyName={displayName(covenant.subject)} as="ally" />
             </div>
           </section>
-        )}
+        ))}
 
         {ended && (
           <section className="border-t border-border pt-10">
@@ -86,10 +94,12 @@ export default async function SettingsPage() {
             <h2 className="mt-5 font-serif text-2xl">
               {ended.revokedBy === "SUBJECT" && ended.subjectId === userId
                 ? `${displayName(ended.ally)} was told immediately.`
-                : "This covenant has ended."}
+                : ended.revokedBy === "ALLY" && ended.allyId === userId
+                  ? `${displayName(ended.subject)} was told immediately.`
+                  : "This covenant has ended."}
             </h2>
             <p className="mt-4 max-w-prose text-sm text-muted">
-              {ended.revokedAt ? `Ended on ${longDate(ended.revokedAt)}. ` : ""}
+              {ended.revokedAt ? `Ended on ${longDate(ended.revokedAt, zone)}. ` : ""}
               It is permanently marked as ended by{" "}
               {ended.revokedBy === "SUBJECT" ? "the subject" : "the ally"}. Nothing already recorded has been
               deleted — events are never deleted.
@@ -102,7 +112,7 @@ export default async function SettingsPage() {
           </section>
         )}
 
-        {!asSubject && !asAlly && !ended && (
+        {!asSubject && asAlly.length === 0 && !ended && (
           <section>
             <Notice tone="steel">You are not in a covenant. There is nothing here to configure yet.</Notice>
           </section>
@@ -124,7 +134,13 @@ export default async function SettingsPage() {
         </section>
 
         <section className="border-t border-border pt-10">
-          <SignOutButton />
+          <Eyebrow>Your account</Eyebrow>
+          <div className="mt-6 flex flex-wrap items-center gap-6">
+            <SignOutButton />
+            <Link href="/delete-account" className="text-sm text-muted underline-offset-4 hover:text-alert hover:underline">
+              Delete your account
+            </Link>
+          </div>
         </section>
       </div>
     </Shell>

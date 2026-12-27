@@ -66,6 +66,9 @@ check that runs against both is part of the build.
 - **A name, if you give one.** Only so the other man sees a name rather than an
   email address. It is optional.
 - **Sign-in sessions.** A token in a cookie so you stay signed in.
+- **Your time zone**, such as Asia/Dubai, as your browser reports it. So that
+  something flagged at 01:14 is described as 01:14 where you are, to you and to
+  your ally. It is the name of a zone, not a location.
 
 ### When you form a covenant
 
@@ -113,11 +116,19 @@ These exist so Ẹ̀rí can say something *before* an event rather than only aft
 **They are never shown to your ally individually** — only the general shape of a
 week ever reaches him.
 
+### To stop abuse
+
+Ẹ̀rí counts how often sign-in links, invitations and device messages are sent,
+so nobody can flood you or pretend to be your phone. The count is kept under a
+scrambled key made from the address or account being counted. The address itself
+is not stored, and the counts are deleted within three days.
+
 ## Who can see what
 
 **Your ally sees** resolved events only: the category, the time, whether you
 came forward, and the note you chose to write. He sees a weekly question and a
-plain summary of the week's counts. He is told when a device goes quiet.
+plain summary of the week's counts. He is told when a device goes quiet,
+and when you retire one.
 
 **Your ally never sees** anything during your grace window — not the event, not
 that one is pending, not a count, not a badge. Nothing at all until it resolves
@@ -177,17 +188,22 @@ are kept with the account.
 
 ## Deleting your account
 
-Write to [support@cotek.live](mailto:support@cotek.live) from the address on the
-account. We will delete your account, your devices, your events and your
-covenant record, and confirm when it is done.
+Go to [Delete your account](/delete-account). If you were never in a covenant
+that both men signed, you can delete everything there yourself, at once.
+
+If another man was in a covenant with you, write to
+[support@cotek.live](mailto:support@cotek.live) from the address on the account.
+We will delete your account, your devices, your events and your covenant record,
+and confirm when it is done.
 
 Two honest caveats:
 
 - Ending a covenant and deleting an account are different things. Ending one
   notifies the other man immediately, by design; deleting your account does not
   un-tell him what he was already told.
-- Deletion is currently handled by hand rather than by a button. If it matters
-  to you that it be immediate, say so and we will treat it that way.
+- Where another man is involved, deletion is currently handled by hand rather
+  than by a button. If it matters to you that it be immediate, say so and we
+  will treat it that way.
 
 ## Your rights
 
@@ -233,5 +249,5 @@ takes effect if the change is one that matters.
 
 ---
 
-See also [the covenant terms](/covenant/new#terms), which describe what each man
+See also [the covenant terms](/terms), which describe what each man
 agrees to.

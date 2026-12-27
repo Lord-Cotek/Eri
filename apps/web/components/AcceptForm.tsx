@@ -1,9 +1,11 @@
 "use client";
 
-import { useFormState, useFormStatus } from "react-dom";
+import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 
 import { acceptCovenantAction, declineCovenantAction, type ActionState } from "@/app/actions/covenant";
-import { Notice } from "@/components/ui";
+import { Field, Notice, inputClass } from "@/components/ui";
+import { keepFields } from "@/lib/forms";
 
 function Submit({ children, variant }: { children: string; variant: "primary" | "ghost" }) {
   const { pending } = useFormStatus();
@@ -22,14 +24,24 @@ function Submit({ children, variant }: { children: string; variant: "primary" | 
   );
 }
 
-export function AcceptForm({ token }: { token: string }) {
-  const [acceptState, accept] = useFormState<ActionState, FormData>(acceptCovenantAction, {});
-  const [declineState, decline] = useFormState<ActionState, FormData>(declineCovenantAction, {});
+export function AcceptForm({ token, name }: { token: string; name: string | null }) {
+  const [acceptState, accept] = useActionState<ActionState, FormData>(acceptCovenantAction, {});
+  const [declineState, decline] = useActionState<ActionState, FormData>(declineCovenantAction, {});
 
   return (
     <div className="max-w-prose space-y-8">
-      <form action={accept} className="space-y-6">
+      <form action={accept} onSubmit={keepFields(accept)} className="space-y-6">
         <input type="hidden" name="token" value={token} />
+      <Field label="Your name" hint="What he will see you called.">
+        <input
+          type="text"
+          name="name"
+          defaultValue={name ?? ""}
+          maxLength={40}
+          autoComplete="name"
+          className={inputClass}
+        />
+      </Field>
         <label className="flex items-start gap-3 text-sm text-muted">
           <input type="checkbox" name="agree" className="mt-1 accent-[color:var(--steel)]" />
           <span>

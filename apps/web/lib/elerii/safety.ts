@@ -16,7 +16,7 @@ import { crisisResources } from "@/lib/env";
 const CRISIS_PATTERNS: RegExp[] = [
   /\bkill(ing)?\s+my ?self\b/i,
   /\bend(ing)?\s+(it|my life|things)\b/i,
-  /\btake\s+my\s+own\s+life\b/i,
+  /\b(take|taking)\s+my\s+(own\s+)?life\b/i,
   /\bsuicid(e|al)\b/i,
   /\bself[-\s]?harm\b/i,
   /\bhurt(ing)?\s+my ?self\b/i,
@@ -25,7 +25,9 @@ const CRISIS_PATTERNS: RegExp[] = [
   /\bbetter\s+off\s+(dead|without me)\b/i,
   /\bno\s+(point|reason)\s+(in\s+)?(going on|living|any ?more)\b/i,
   /\bcan'?t\s+(go on|do this any ?more|keep going)\b/i,
-  /\bwant\s+to\s+die\b/i,
+  /\b(want\s+to|wanna)\s+(die|be\s+dead)\b/i,
+  /\bwish\s+I\s+(was|were)\s+dead\b/i,
+  /\b(not|n'?t)\s+worth\s+living\b/i,
   /\bworthless\b.*\bshould\b/i,
 ];
 
@@ -53,6 +55,9 @@ export function crisisResponse(): string {
 
 /** Check text a person wrote before it reaches the model. */
 export function checkForCrisis(text: string): CrisisCheck {
-  const hit = CRISIS_PATTERNS.some((pattern) => pattern.test(text));
+  // Phone keyboards type a curly apostrophe. Without this, "don’t" on a phone
+  // walks past every pattern that has an apostrophe in it.
+  const plain = text.normalize("NFKC").replace(/[‘’ʼ´`]/g, "'");
+  const hit = CRISIS_PATTERNS.some((pattern) => pattern.test(plain));
   return hit ? { crisis: true, response: crisisResponse() } : { crisis: false };
 }

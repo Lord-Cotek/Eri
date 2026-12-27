@@ -104,6 +104,7 @@ enum NotificationKind {
   GRACE_WINDOW_CHANGED
   ALLY_ACK
   DIGEST_READY
+  DEVICE_RETIRED
 }
 
 // ------------------------------------------------------------------
@@ -116,6 +117,10 @@ model User {
   email         String?   @unique
   emailVerified DateTime?
   image         String?
+  /// IANA zone, e.g. "Asia/Dubai", reported by his own browser. Used for one
+  /// thing: saying what time something happened where he is. Null means it has
+  /// not been reported yet and the default applies.
+  timeZone      String?
   createdAt     DateTime  @default(now())
 
   accounts Account[]
@@ -450,4 +455,16 @@ model SeenNonce {
   seenAt   DateTime @default(now())
 
   @@index([seenAt])
+}
+
+/// Request counters for lib/rate-limit.ts.
+///
+/// `key` is an HMAC of what is being counted, never the thing itself: no
+/// network address, email or user id is stored here. Pruned by the sweep job.
+model RateLimit {
+  key         String   @id
+  windowStart DateTime
+  count       Int
+
+  @@index([windowStart])
 }

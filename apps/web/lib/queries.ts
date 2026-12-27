@@ -11,28 +11,29 @@
 import "server-only";
 
 import type { AntecedentKind, EventCategory, EventState } from "@prisma/client";
-import { PLATFORM_CAPABILITIES, RESOLVED_STATES, SILENCE_ALERT_AFTER_MINUTES } from "@eri/protocol";
+import { PLATFORM_CAPABILITIES, RESOLVED_STATES } from "@eri/protocol";
 
 import { prisma } from "@/lib/prisma";
-import { addDays, dayKey, startOfDay, weekStart } from "@/lib/time";
+import { addDays, calendarDay, dayKey, dayStart, hourOf, weekBounds, type CalendarDay } from "@/lib/time";
 import type { WeekRhythm } from "@/lib/elerii";
 
 /* ------------------------------------------------------------------ */
 /* The subject's surface                                               */
 /* ------------------------------------------------------------------ */
 
-/** The open event, if there is one. Only ever visible to the subject. */
-export async function pendingEvent(covenantId: string) {
-  return prisma.event.findFirst({
+/**
+ * Every open event, the one that runs out first on top. Only ever visible to
+ * the subject.
+ *
+ * All of them, not the latest: a man shown one window while an earlier one ran
+ * out behind it would be reported for not answering a question he was never
+ * shown.
+ */
+export async function pendingEvents(covenantId: string) {
+  return prisma.event.findMany({
     where: { covenantId, state: "PENDING" },
-    orderBy: { receivedAt: "desc" },
-    select: {
-      id: true,
-      category: true,
-      occurredAt: true,
-      windowExpiresAt: true,
-      confidence: true,
-    },
+    orderBy: { windowExpiresAt: "asc" },
+    select: { id: true, category: true, occurredAt: true, windowExpiresAt: true },
   });
 }
 
@@ -69,22 +70,22 @@ export type RhythmPoint = {
  * honest disclosure, and a day with three owned events is a better day than a
  * day with one lapsed one.
  */
-export async function disclosureRhythm(covenantId: string, days = 30): Promise<RhythmPoint[]> {
-  const since = startOfDay(addDays(new Date(), -(days - 1)));
+export async function disclosureRhythm(covenantId: string, zone: string, days = 30): Promise<RhythmPoint[]> {
+  const first = addDays(calendarDay(new Date(), zone), -(days - 1));
 
   const events = await prisma.event.findMany({
-    where: { covenantId, occurredAt: { gte: since } },
+    where: { covenantId, occurredAt: { gte: dayStart(first, zone) } },
     select: { occurredAt: true, state: true },
     orderBy: { occurredAt: "asc" },
   });
 
   const buckets = new Map<string, RhythmPoint>();
   for (let i = 0; i < days; i++) {
-    const date = addDays(since, i);
+    const date = addDays(first, i);
     const key = dayKey(date);
     buckets.set(key, {
       day: key,
-      label: `${date.getDate()}/${date.getMonth() + 1}`,
+      label: `${date.getUTCDate()}/${date.getUTCMonth() + 1}`,
       events: 0,
       disclosed: 0,
       lapsed: 0,
@@ -92,7 +93,7 @@ export async function disclosureRhythm(covenantId: string, days = 30): Promise<R
   }
 
   for (const event of events) {
-    const bucket = buckets.get(dayKey(event.occurredAt));
+    const bucket = buckets.get(dayKey(calendarDay(event.occurredAt, zone)));
     if (!bucket) continue;
     bucket.events += 1;
     if (event.state === "DISCLOSED") bucket.disclosed += 1;
@@ -106,27 +107,29 @@ export async function disclosureRhythm(covenantId: string, days = 30): Promise<R
  * Consecutive days on which nothing was left unowned.
  *
  * A day with no events counts — silence is not dishonesty. A day with a lapsed
- * window breaks it. This is a *disclosure* streak, and it is never rendered as
- * a flame, a badge, or a number to protect.
+ * window breaks it. Counted from the day the covenant became active and no
+ * further back: a man who signed this morning has one day, not a hundred and
+ * eighty. This is a *disclosure* streak, and it is never rendered as a flame, a
+ * badge, or a number to protect.
  */
-export async function disclosureStreakDays(covenantId: string, lookback = 180): Promise<number> {
-  const since = startOfDay(addDays(new Date(), -lookback));
-  const events = await prisma.event.findMany({
-    where: { covenantId, occurredAt: { gte: since } },
-    select: { occurredAt: true, state: true },
+export async function disclosureStreakDays(
+  covenant: { id: string; activatedAt: Date | null },
+  zone: string,
+  now = new Date(),
+): Promise<number> {
+  if (!covenant.activatedAt) return 0;
+
+  const today = calendarDay(now, zone);
+  const lastLapse = await prisma.event.findFirst({
+    where: { covenantId: covenant.id, state: "LAPSED", occurredAt: { lte: now } },
+    orderBy: { occurredAt: "desc" },
+    select: { occurredAt: true },
   });
 
-  const lapsedDays = new Set(
-    events.filter((e) => e.state === "LAPSED").map((e) => dayKey(e.occurredAt)),
-  );
-
-  let streak = 0;
-  for (let i = 0; i < lookback; i++) {
-    const day = dayKey(addDays(new Date(), -i));
-    if (lapsedDays.has(day)) break;
-    streak += 1;
-  }
-  return streak;
+  const began = calendarDay(covenant.activatedAt, zone);
+  const broke = lastLapse ? addDays(calendarDay(lastLapse.occurredAt, zone), 1) : began;
+  const from = Math.max(began.getTime(), broke.getTime());
+  return Math.max(0, Math.round((today.getTime() - from) / 86_400_000) + 1);
 }
 
 /** Recent antecedent signals for this man's devices. His alone. */
@@ -140,7 +143,7 @@ export async function recentAntecedents(subjectId: string, hours = 48) {
   });
 }
 
-export async function antecedentSummary(subjectId: string, days = 14) {
+export async function antecedentSummary(subjectId: string, zone: string, days = 14) {
   const since = new Date(Date.now() - days * 86_400_000);
   const rows = await prisma.antecedent.findMany({
     where: { device: { subjectId }, occurredAt: { gte: since } },
@@ -151,7 +154,7 @@ export async function antecedentSummary(subjectId: string, days = 14) {
   const hourCounts = new Map<number, number>();
   for (const row of rows) {
     counts[row.kind] = (counts[row.kind] ?? 0) + 1;
-    const hour = row.occurredAt.getHours();
+    const hour = hourOf(row.occurredAt, zone);
     hourCounts.set(hour, (hourCounts.get(hour) ?? 0) + 1);
   }
 
@@ -238,11 +241,15 @@ export async function coverageFor(covenantId: string) {
   return { platforms, caveats, hasDevices: platforms.length > 0 };
 }
 
-export async function latestDigest(covenantId: string) {
-  return prisma.digest.findFirst({
+export async function latestDigest(covenantId: string, allyId: string) {
+  const digest = await prisma.digest.findFirst({
     where: { covenantId },
     orderBy: { weekStart: "desc" },
+    include: { allyAcks: { where: { allyId }, select: { id: true }, take: 1 } },
   });
+  // He is told that he answered. Without this the button came back on every
+  // visit, as though it had not been pressed.
+  return digest && { ...digest, acknowledged: digest.allyAcks.length > 0 };
 }
 
 /* ------------------------------------------------------------------ */
@@ -272,10 +279,15 @@ export async function devicesFor(subjectId: string) {
   });
 }
 
-/** Open silences across a subject's devices — what the ally is told about. */
-export async function openSilences(subjectId: string) {
+/**
+ * Open silences in one covenant — what the ally is told about.
+ *
+ * By covenant, not by man, so a gap from before this ally's time is never put
+ * in front of him; and never for a retired device, which nobody is waiting on.
+ */
+export async function openSilences(covenantId: string) {
   return prisma.silence.findMany({
-    where: { device: { subjectId }, endedAt: null },
+    where: { device: { covenantId, status: { not: "RETIRED" } }, endedAt: null },
     orderBy: { startedAt: "desc" },
     select: {
       id: true,
@@ -298,9 +310,13 @@ export async function openSilences(subjectId: string) {
  * That is deliberate: this is the *entire* input Ẹlẹ́rìí is ever given, so the
  * type is the privacy fence.
  */
-export async function weekRhythm(covenantId: string, subjectId: string, week?: Date): Promise<WeekRhythm> {
-  const start = week ?? weekStart(new Date());
-  const end = addDays(start, 7);
+export async function weekRhythm(
+  covenant: { id: string; activatedAt: Date | null },
+  week: CalendarDay,
+  zone: string,
+): Promise<WeekRhythm> {
+  const covenantId = covenant.id;
+  const { start, end } = weekBounds(week, zone);
 
   // Resolved events only, filtered in the query.
   //
@@ -315,25 +331,29 @@ export async function weekRhythm(covenantId: string, subjectId: string, week?: D
   });
 
   const silences = await prisma.silence.findMany({
-    where: { device: { subjectId }, startedAt: { gte: start, lt: end } },
+    // Any gap that overlaps the week, including one that began before it.
+    where: { device: { covenantId }, startedAt: { lt: end }, OR: [{ endedAt: null }, { endedAt: { gt: start } }] },
     select: { startedAt: true, endedAt: true },
   });
 
+  // Only the part of each gap that fell inside the week. A phone lost on Sunday
+  // night was not silent for three days of a week that had an hour left.
   const silenceMs = silences.reduce((total, silence) => {
-    const finish = silence.endedAt ?? new Date();
-    return total + Math.max(0, finish.getTime() - silence.startedAt.getTime());
+    const from = Math.max(silence.startedAt.getTime(), start.getTime());
+    const until = Math.min((silence.endedAt ?? new Date()).getTime(), end.getTime());
+    return total + Math.max(0, until - from);
   }, 0);
 
-  const hours = [...new Set(events.map((e) => e.occurredAt.getHours()))].sort((a, b) => a - b);
+  const hours = [...new Set(events.map((e) => hourOf(e.occurredAt, zone)))].sort((a, b) => a - b);
 
   return {
-    weekStart: start,
+    weekStart: week,
     totalEvents: events.length,
     disclosedByHim: events.filter((e) => e.state === "DISCLOSED").length,
     lapsed: events.filter((e) => e.state === "LAPSED").length,
     contested: events.filter((e) => e.state === "CONTESTED").length,
     hours,
-    disclosureStreakDays: await disclosureStreakDays(covenantId),
+    disclosureStreakDays: await disclosureStreakDays(covenant, zone, new Date(Math.min(Date.now(), end.getTime() - 1))),
     silenceHours: Math.round(silenceMs / 3_600_000),
   };
 }
@@ -345,31 +365,10 @@ export async function weekRhythm(covenantId: string, subjectId: string, week?: D
  * accurate about what it counted and wrong about the week. Generating it later
  * costs nothing; generating it early spends a man's window for him.
  */
-export async function weekHasOpenWindow(covenantId: string, week: Date): Promise<boolean> {
+export async function weekHasOpenWindow(covenantId: string, week: CalendarDay, zone: string): Promise<boolean> {
+  const { start, end } = weekBounds(week, zone);
   const open = await prisma.event.count({
-    where: { covenantId, occurredAt: { gte: week, lt: addDays(week, 7) }, state: "PENDING" },
+    where: { covenantId, occurredAt: { gte: start, lt: end }, state: "PENDING" },
   });
   return open > 0;
-}
-
-/** Devices that have gone quiet past the ALERT threshold. */
-export async function devicesInAlert(subjectId: string) {
-  const cutoff = new Date(Date.now() - SILENCE_ALERT_AFTER_MINUTES * 60_000);
-  return prisma.device.findMany({
-    where: {
-      subjectId,
-      status: { not: "RETIRED" },
-      OR: [{ lastHeartbeatAt: { lt: cutoff } }, { lastHeartbeatAt: null, registeredAt: { lt: cutoff } }],
-    },
-    select: { id: true, label: true, lastHeartbeatAt: true, registeredAt: true },
-  });
-}
-
-export async function unreadNotifications(userId: string, take = 20) {
-  return prisma.notification.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-    take,
-    select: { id: true, kind: true, body: true, createdAt: true, readAt: true },
-  });
 }

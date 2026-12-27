@@ -12,9 +12,10 @@ import { prisma } from "@/lib/prisma";
 export const metadata: Metadata = { title: "You have been asked to be an ally", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-export default async function AcceptCovenant({ params }: { params: { token: string } }) {
+export default async function AcceptCovenant(props: { params: Promise<{ token: string }> }) {
+  const params = await props.params;
   const userId = await currentUserId();
-  if (!userId) redirect(`/signin?callbackUrl=/covenant/accept/${params.token}`);
+  if (!userId) redirect(`/signin?callbackUrl=${encodeURIComponent(`/covenant/accept/${params.token}`)}`);
 
   const covenant = await prisma.covenant.findUnique({
     where: { inviteToken: params.token },
@@ -30,13 +31,16 @@ export default async function AcceptCovenant({ params }: { params: { token: stri
   }
 
   const subject = displayName(covenant.subject);
+  const me = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
 
   if (covenant.status !== "PENDING") {
     return (
       <Shell>
         <Eyebrow>Invitation</Eyebrow>
-        <h1 className="mt-5 font-serif text-3xl">This has already been settled.</h1>
-        <p className="mt-4 max-w-prose text-sm text-muted">Nothing further is needed from you.</p>
+        <h1 className="mt-5 font-serif text-3xl">This is no longer open.</h1>
+        <p className="mt-4 max-w-prose text-sm text-muted">
+          It was answered already, or {subject} took it back. Nothing further is needed from you.
+        </p>
       </Shell>
     );
   }
@@ -89,7 +93,7 @@ export default async function AcceptCovenant({ params }: { params: { token: stri
       </section>
 
       <section className="mt-10 border-t border-border pt-10">
-        <AcceptForm token={params.token} />
+        <AcceptForm token={params.token} name={me?.name ?? null} />
       </section>
     </Shell>
   );

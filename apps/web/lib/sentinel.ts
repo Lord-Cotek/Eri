@@ -35,9 +35,55 @@ import {
 import { checkFreshness, verifyEnvelope } from "@eri/protocol/signing";
 
 import { prisma } from "@/lib/prisma";
+import { LIMITS, callerAddress, takeOne, type Limit } from "@/lib/rate-limit";
 
-export function protocolError(code: ProtocolErrorCode, message: string): NextResponse {
-  return NextResponse.json({ error: code, message }, { status: PROTOCOL_ERROR_STATUS[code] });
+export function protocolError(
+  code: ProtocolErrorCode,
+  message: string,
+  headers?: Record<string, string>,
+): NextResponse {
+  return NextResponse.json({ error: code, message }, { status: PROTOCOL_ERROR_STATUS[code], headers });
+}
+
+function rateLimited(retryAfterSeconds: number): NextResponse {
+  return protocolError("RATE_LIMITED", "Too many requests. Keep the event queued and try again later.", {
+    "retry-after": String(retryAfterSeconds),
+  });
+}
+
+/**
+ * The largest body any envelope could honestly be. The biggest real one — a
+ * registration — is well under a kilobyte.
+ */
+const MAX_BODY_BYTES = 8 * 1024;
+
+/**
+ * Wrap a sentinel handler.
+ *
+ * Two things every endpoint needs and none should have to remember: a cap on
+ * how fast one address may call, taken before any work is done on its behalf,
+ * and an answer in the protocol's own shape when something here breaks. A
+ * sentinel retries on SERVER_ERROR; it cannot parse an HTML error page.
+ */
+export function sentinelRoute(
+  handler: (request: NextRequest) => Promise<NextResponse>,
+): (request: NextRequest) => Promise<NextResponse> {
+  return async (request) => {
+    try {
+      const allowed = await takeOne(LIMITS.sentinelAddress, callerAddress(request.headers));
+      if (!allowed.ok) return rateLimited(allowed.retryAfterSeconds);
+      return await handler(request);
+    } catch (error) {
+      console.error("[sentinel] request failed", error);
+      return protocolError("SERVER_ERROR", "Something failed here. Keep the event queued and try again.");
+    }
+  };
+}
+
+/** The cap on pairing attempts, counted per address. */
+export async function limitRegistration(request: NextRequest): Promise<NextResponse | null> {
+  const allowed = await takeOne(LIMITS.register, callerAddress(request.headers));
+  return allowed.ok ? null : rateLimited(allowed.retryAfterSeconds);
 }
 
 export type Verified<T> = {
@@ -65,7 +111,11 @@ export async function readEnvelope<T>(
 
   let raw: unknown;
   try {
-    raw = await request.json();
+    const text = await request.text();
+    if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) {
+      return { ok: false, response: protocolError("MALFORMED", "Body is too large.") };
+    }
+    raw = JSON.parse(text);
   } catch {
     return { ok: false, response: protocolError("MALFORMED", "Body is not JSON.") };
   }
@@ -78,10 +128,20 @@ export async function readEnvelope<T>(
     };
   }
 
-  const envelope = parsed.data as T & { sentAt: string };
-  const fresh = checkFreshness(new Date(envelope.sentAt), new Date(), MAX_CLOCK_SKEW_SECONDS);
+  const envelope = parsed.data as T & { sentAt: string; occurredAt?: string };
+  const now = new Date();
+  const fresh = checkFreshness(new Date(envelope.sentAt), now, MAX_CLOCK_SKEW_SECONDS);
   if (!fresh.ok) {
     return { ok: false, response: protocolError("CLOCK_SKEW", "Timestamp is outside the accepted window.") };
+  }
+
+  // Something may have happened long before it was sent — a phone can be
+  // offline for days — but it cannot have happened after now.
+  if (envelope.occurredAt) {
+    const aheadMs = new Date(envelope.occurredAt).getTime() - now.getTime();
+    if (aheadMs > MAX_CLOCK_SKEW_SECONDS * 1000) {
+      return { ok: false, response: protocolError("CLOCK_SKEW", "occurredAt is in the future.") };
+    }
   }
 
   return { ok: true, value: { envelope: parsed.data, signature, raw: raw as JsonObject } };
@@ -126,6 +186,8 @@ export async function authenticateDevice(input: {
   nonce: string;
   signature: string;
   raw: JsonObject;
+  /** How often this device may do this. */
+  limit: Limit;
   /** Heartbeats are accepted from an ended covenant so the sentinel learns to stop. */
   allowInactiveCovenant?: boolean;
 }): Promise<{ ok: true; device: AuthedDevice } | { ok: false; response: NextResponse }> {
@@ -139,6 +201,12 @@ export async function authenticateDevice(input: {
   if (!device || !verifyEnvelope(input.raw, input.signature, device.publicKey)) {
     return { ok: false, response: protocolError("BAD_SIGNATURE", "Signature did not verify.") };
   }
+
+  // Counted only once the signature has verified, so nobody can use up a
+  // device's allowance without its key — and before the nonce is claimed, so a
+  // refused request can be sent again as it is.
+  const allowed = await takeOne(input.limit, device.id);
+  if (!allowed.ok) return { ok: false, response: rateLimited(allowed.retryAfterSeconds) };
 
   if (!(await claimNonce(input.nonce, device.id))) {
     return { ok: false, response: protocolError("REPLAY", "That nonce has already been used.") };

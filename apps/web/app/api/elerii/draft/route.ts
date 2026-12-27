@@ -17,6 +17,8 @@ import { currentUserId } from "@/lib/auth";
 import { displayName } from "@/lib/covenant";
 import { draftDisclosure } from "@/lib/elerii";
 import { prisma } from "@/lib/prisma";
+import { LIMITS, takeOne } from "@/lib/rate-limit";
+import { zoneOf } from "@/lib/time";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,7 +40,7 @@ export async function POST(request: NextRequest) {
     where: { id: parsed.data.eventId },
     include: {
       covenant: {
-        select: { subjectId: true, ally: { select: { name: true, email: true } } },
+        select: { subjectId: true, subject: { select: { timeZone: true } }, ally: { select: { name: true, email: true } } },
       },
     },
   });
@@ -50,9 +52,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "ALREADY_RESOLVED" }, { status: 409 });
   }
 
+  const allowed = await takeOne(LIMITS.draft, userId);
+  if (!allowed.ok) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
+
   const result = await draftDisclosure({
     category: event.category,
     occurredAt: event.occurredAt,
+    zone: zoneOf(event.covenant.subject),
     windowMinutesRemaining: Math.ceil(msRemaining(event.windowExpiresAt, new Date()) / 60_000),
     startingWords: parsed.data.startingWords,
     allyName: event.covenant.ally ? displayName(event.covenant.ally) : undefined,

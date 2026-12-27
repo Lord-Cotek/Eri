@@ -17,7 +17,8 @@ import { DISCLOSURE_NOTE_MAX_LENGTH, applyAction, windowExpiryFrom } from "@eri/
 import type { EventCategory } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import { COPY, notify, notifyAllyOfResolution } from "@/lib/notify";
+import { COPY, deliver, notify, recordResolutionForAlly } from "@/lib/notify";
+import { zoneOf } from "@/lib/time";
 
 export type RecordEventInput = {
   deviceId: string;
@@ -59,11 +60,13 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
     },
   });
 
+  const subject = await prisma.user.findUnique({ where: { id: input.subjectId }, select: { timeZone: true } });
+
   // The subject, and nobody else. This is the whole inversion.
   await notify({
     userId: input.subjectId,
     kind: "EVENT_PENDING",
-    body: COPY.eventPending(input.category, input.occurredAt, input.graceWindowMinutes),
+    body: COPY.eventPending(input.occurredAt, input.graceWindowMinutes, zoneOf(subject)),
     eventId: event.id,
     covenantId: input.covenantId,
     subject: "Ẹ̀rí — do you want to tell him yourself?",
@@ -74,7 +77,7 @@ export async function recordEvent(input: RecordEventInput): Promise<{ id: string
 
 export type ResolveOutcome =
   | { ok: true; state: EventState }
-  | { ok: false; reason: "NOT_FOUND" | "NOT_YOURS" | "ALREADY_RESOLVED" | "WINDOW_EXPIRED" | "ILLEGAL" };
+  | { ok: false; reason: "NOT_FOUND" | "NOT_YOURS" | "ALREADY_RESOLVED" | "WINDOW_EXPIRED" | "COVENANT_ENDED" | "ILLEGAL" };
 
 /**
  * The subject speaks first, or contests.
@@ -91,11 +94,18 @@ export async function resolveBySubject(input: {
 }): Promise<ResolveOutcome> {
   const event = await prisma.event.findUnique({
     where: { id: input.eventId },
-    include: { covenant: { select: { id: true, subjectId: true, allyId: true } } },
+    include: {
+      covenant: {
+        select: { status: true, subjectId: true, allyId: true, subject: { select: { timeZone: true } } },
+      },
+    },
   });
 
   if (!event) return { ok: false, reason: "NOT_FOUND" };
   if (event.covenant.subjectId !== input.subjectId) return { ok: false, reason: "NOT_YOURS" };
+
+  // Once the covenant has ended there is no ally to tell. See `lapseExpiredEvents`.
+  if (event.covenant.status !== "ACTIVE") return { ok: false, reason: "COVENANT_ENDED" };
 
   const now = new Date();
   const transition = applyAction({
@@ -113,22 +123,29 @@ export async function resolveBySubject(input: {
 
   const note = input.note?.trim().slice(0, DISCLOSURE_NOTE_MAX_LENGTH) || null;
 
-  // Guarded on `state: "PENDING"` so two submissions cannot both resolve it.
-  const updated = await prisma.event.updateMany({
-    where: { id: event.id, state: "PENDING" },
-    data: { state: transition.state, resolvedAt: now, disclosureNote: note },
-  });
-  if (updated.count === 0) return { ok: false, reason: "ALREADY_RESOLVED" };
+  const outcome = await prisma.$transaction(async (tx) => {
+    // Guarded on `state: "PENDING"` so two submissions cannot both resolve it.
+    const updated = await tx.event.updateMany({
+      where: { id: event.id, state: "PENDING" },
+      data: { state: transition.state, resolvedAt: now, disclosureNote: note },
+    });
+    if (updated.count === 0) return { resolved: false as const };
 
-  await notifyAllyOfResolution({
-    allyId: event.covenant.allyId,
-    eventId: event.id,
-    covenantId: event.covenantId,
-    state: transition.state,
-    category: event.category,
-    occurredAt: event.occurredAt,
-    disclosureNote: note,
+    const delivery = await recordResolutionForAlly(tx, {
+      allyId: event.covenant.allyId,
+      eventId: event.id,
+      covenantId: event.covenantId,
+      state: transition.state,
+      category: event.category,
+      occurredAt: event.occurredAt,
+      zone: zoneOf(event.covenant.subject),
+      disclosureNote: note,
+    });
+    return { resolved: true as const, delivery };
   });
+  if (!outcome.resolved) return { ok: false, reason: "ALREADY_RESOLVED" };
+
+  await deliver(outcome.delivery);
 
   return { ok: true, state: transition.state };
 }
@@ -136,13 +153,21 @@ export async function resolveBySubject(input: {
 /**
  * Lapse every window that has run out. Called by the sweep job.
  *
- * Each event is claimed with a guarded update before its ally is notified, so
- * two overlapping sweeps cannot report the same lapse twice.
+ * Each event is claimed with a guarded update in the same transaction as the
+ * ally's record of it, so two overlapping sweeps cannot report the same lapse
+ * twice, and a failure half way cannot mark one as reported when it was not.
+ *
+ * A window that was still open when the covenant ended is closed here without
+ * a word to anyone. Both men were told in writing that no further events would
+ * reach the ally once it ended, and that promise outranks the report.
  */
 export async function lapseExpiredEvents(now = new Date()): Promise<number> {
   const expired = await prisma.event.findMany({
     where: { state: "PENDING", windowExpiresAt: { lte: now } },
-    include: { covenant: { select: { id: true, allyId: true } } },
+    include: {
+      covenant: { select: { status: true, allyId: true, subject: { select: { timeZone: true } } } },
+    },
+    orderBy: { windowExpiresAt: "asc" },
     take: 200,
   });
 
@@ -157,21 +182,28 @@ export async function lapseExpiredEvents(now = new Date()): Promise<number> {
     });
     if (!transition.ok) continue;
 
-    const claimed = await prisma.event.updateMany({
-      where: { id: event.id, state: "PENDING" },
-      data: { state: "LAPSED", resolvedAt: now },
-    });
-    if (claimed.count === 0) continue;
+    const outcome = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.event.updateMany({
+        where: { id: event.id, state: "PENDING" },
+        data: { state: "LAPSED", resolvedAt: now },
+      });
+      if (claimed.count === 0) return { claimed: false as const };
+      if (event.covenant.status !== "ACTIVE") return { claimed: true as const, delivery: null };
 
-    await notifyAllyOfResolution({
-      allyId: event.covenant.allyId,
-      eventId: event.id,
-      covenantId: event.covenantId,
-      state: "LAPSED",
-      category: event.category,
-      occurredAt: event.occurredAt,
+      const delivery = await recordResolutionForAlly(tx, {
+        allyId: event.covenant.allyId,
+        eventId: event.id,
+        covenantId: event.covenantId,
+        state: "LAPSED",
+        category: event.category,
+        occurredAt: event.occurredAt,
+        zone: zoneOf(event.covenant.subject),
+      });
+      return { claimed: true as const, delivery };
     });
+    if (!outcome.claimed) continue;
 
+    if (outcome.delivery) await deliver(outcome.delivery);
     lapsed += 1;
   }
 

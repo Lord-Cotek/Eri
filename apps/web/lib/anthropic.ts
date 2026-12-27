@@ -9,7 +9,13 @@ import { blank } from "@/lib/env";
  * are being drafted for him, Haiku for routine generation. Nothing here is hard
  * enough to want Opus.
  */
-export const anthropic = new Anthropic({ apiKey: blank(process.env.ANTHROPIC_API_KEY) ?? "" });
+export const anthropic = new Anthropic({
+  apiKey: blank(process.env.ANTHROPIC_API_KEY) ?? "",
+  // A man is waiting on the draft with his window running, and the sweep has a
+  // minute for everything. The SDK's own default is ten minutes, twice over.
+  timeout: 20_000,
+  maxRetries: 1,
+});
 
 /** Drafting a disclosure — the one place the output stands in for a man's voice. */
 export const DRAFTING_MODEL = blank(process.env.ANTHROPIC_MODEL_DRAFTING) ?? "claude-sonnet-5";

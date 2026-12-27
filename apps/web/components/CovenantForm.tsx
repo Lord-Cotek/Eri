@@ -1,10 +1,12 @@
 "use client";
 
-import { useFormState, useFormStatus } from "react-dom";
+import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 import { GRACE_WINDOW_DEFAULT_MINUTES, GRACE_WINDOW_MAX_MINUTES, GRACE_WINDOW_MIN_MINUTES } from "@eri/protocol";
 
 import { createCovenantAction, type ActionState } from "@/app/actions/covenant";
 import { Field, Notice, inputClass } from "@/components/ui";
+import { keepFields } from "@/lib/forms";
 
 function Submit({ children }: { children: string }) {
   const { pending } = useFormStatus();
@@ -19,12 +21,23 @@ function Submit({ children }: { children: string }) {
   );
 }
 
-export function CovenantForm() {
-  const [state, action] = useFormState<ActionState, FormData>(createCovenantAction, {});
+export function CovenantForm({ name }: { name: string | null }) {
+  const [state, action] = useActionState<ActionState, FormData>(createCovenantAction, {});
 
   return (
-    <form action={action} className="max-w-prose space-y-8">
-      <Field label="Your ally's email" hint="He must have an Ẹ̀rí account, or he can make one from the link.">
+    <form action={action} onSubmit={keepFields(action)} className="max-w-prose space-y-8">
+      <Field label="Your name" hint="So the invitation says who is asking. Without it he sees the first part of your email address.">
+        <input
+          type="text"
+          name="name"
+          defaultValue={name ?? ""}
+          maxLength={40}
+          autoComplete="name"
+          className={inputClass}
+        />
+      </Field>
+
+      <Field label="Your ally's email" hint="He does not need an account. The link signs him in.">
         <input type="email" name="allyEmail" required placeholder="him@example.com" className={inputClass} />
       </Field>
 

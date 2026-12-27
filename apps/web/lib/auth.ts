@@ -2,9 +2,11 @@ import type { NextAuthOptions } from "next-auth";
 import EmailProvider from "next-auth/providers/email";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { getServerSession } from "next-auth";
+import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { blank } from "@/lib/env";
+import { blank, siteUrl } from "@/lib/env";
 import { mailTransport, sendMail } from "@/lib/mailer";
+import { LIMITS, callerAddress, takeOne } from "@/lib/rate-limit";
 
 /**
  * The sign-in email.
@@ -24,7 +26,8 @@ const SIGN_IN_TEXT = (url: string): string =>
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
   session: { strategy: "database" },
-  pages: { signIn: "/signin", verifyRequest: "/signin?sent=1" },
+  // `error` too: a used or expired link otherwise lands on NextAuth's own page.
+  pages: { signIn: "/signin", verifyRequest: "/signin?sent=1", error: "/signin" },
   providers: [
     EmailProvider({
       // `server` and `from` are unused: sendVerificationRequest below replaces
@@ -55,6 +58,20 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
+    /**
+     * Asked before a sign-in link is sent, and again when one is used. Only the
+     * sending is limited: without this, anybody could fill a stranger's inbox
+     * with sign-in links from an app he may not want named there.
+     */
+    async signIn({ user, email }) {
+      if (!email?.verificationRequest) return true;
+      const address = callerAddress(await headers());
+      const [byEmail, byAddress] = await Promise.all([
+        takeOne(LIMITS.signInEmail, (user.email ?? "").trim().toLowerCase()),
+        takeOne(LIMITS.signInAddress, address),
+      ]);
+      return byEmail.ok && byAddress.ok ? true : `${siteUrl()}/signin?error=TooMany`;
+    },
     // The whole app authorises on user id, so put it on the session once here
     // rather than re-looking it up in every route.
     session({ session, user }) {
@@ -70,9 +87,3 @@ export async function currentUserId(): Promise<string | null> {
   return session?.user?.id ?? null;
 }
 
-/** The signed-in user's id, or throw. For routes that have already checked. */
-export async function requireUserId(): Promise<string> {
-  const id = await currentUserId();
-  if (!id) throw new Error("UNAUTHENTICATED");
-  return id;
-}

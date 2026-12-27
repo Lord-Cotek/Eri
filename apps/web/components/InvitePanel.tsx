@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { useFormState, useFormStatus } from "react-dom";
+import { useActionState, useState } from "react";
+import { useFormStatus } from "react-dom";
 
-import { resendInviteAction, type ActionState } from "@/app/actions/covenant";
+import { resendInviteAction, withdrawInviteAction, type ActionState } from "@/app/actions/covenant";
 import { Notice } from "@/components/ui";
 
 function Submit() {
@@ -15,6 +15,19 @@ function Submit() {
       className="inline-flex items-center justify-center border border-steel px-5 py-2.5 text-sm text-steel transition-colors duration-200 ease-editorial hover:bg-steel hover:text-bg disabled:opacity-40"
     >
       {pending ? "Sending" : "Send it again"}
+    </button>
+  );
+}
+
+function Withdraw() {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className="text-sm text-muted underline-offset-4 hover:text-alert hover:underline disabled:opacity-40"
+    >
+      {pending ? "Working" : "Withdraw the invitation"}
     </button>
   );
 }
@@ -38,7 +51,8 @@ export function InvitePanel({
   inviteUrl: string;
   sent: boolean;
 }) {
-  const [state, action] = useFormState<ActionState, FormData>(resendInviteAction, {});
+  const [state, action] = useActionState<ActionState, FormData>(resendInviteAction, {});
+  const [withdrawState, withdraw] = useActionState<ActionState, FormData>(withdrawInviteAction, {});
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -94,7 +108,23 @@ export function InvitePanel({
             <Notice tone="amber">{state.error}</Notice>
           </div>
         )}
-        {state.ok && <p className="mt-4 text-xs text-sage">Sent again.</p>}
+        {state.ok && <p className="mt-4 text-xs text-steel">Sent again.</p>}
+      </div>
+
+      <div className="border-t border-border pt-8">
+        <p className="text-sm text-muted">
+          Wrong address, or someone else? Take this invitation back and start again. His link stops working, and
+          nothing is sent to him.
+        </p>
+        <form action={withdraw} className="mt-4">
+          <input type="hidden" name="covenantId" value={covenantId} />
+          <Withdraw />
+        </form>
+        {withdrawState.error && (
+          <div className="mt-4">
+            <Notice tone="alert">{withdrawState.error}</Notice>
+          </div>
+        )}
       </div>
     </div>
   );

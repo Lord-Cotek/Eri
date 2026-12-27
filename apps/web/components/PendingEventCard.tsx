@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useFormState, useFormStatus } from "react-dom";
+import { useActionState, useEffect, useMemo, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { DISCLOSURE_NOTE_MAX_LENGTH, EVENT_CATEGORY_LABELS, type EventCategory } from "@eri/protocol";
 
-import { contestAction, discloseAction, type DiscloseState } from "@/app/actions/events";
-import type { ActionState } from "@/app/actions/covenant";
+import { contestAction, discloseAction, type ResolveState } from "@/app/actions/events";
 import { Card, Eyebrow, Notice } from "@/components/ui";
 
 /**
@@ -25,7 +24,8 @@ import { Card, Eyebrow, Notice } from "@/components/ui";
 type Props = {
   eventId: string;
   category: EventCategory;
-  occurredAt: string;
+  /** When it was flagged, already written out on his own clock. */
+  clock: string;
   windowExpiresAt: string;
   allyName: string;
 };
@@ -53,7 +53,15 @@ function useCountdown(expiresAt: string): { text: string; expired: boolean } {
   };
 }
 
-function SubmitButton({ children, tone }: { children: string; tone: "primary" | "ghost" }) {
+function SubmitButton({
+  children,
+  tone,
+  disabled = false,
+}: {
+  children: string;
+  tone: "primary" | "ghost";
+  disabled?: boolean;
+}) {
   const { pending } = useFormStatus();
   const cls =
     tone === "primary"
@@ -62,7 +70,7 @@ function SubmitButton({ children, tone }: { children: string; tone: "primary" | 
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || disabled}
       className={`inline-flex items-center justify-center px-5 py-2.5 text-sm transition-colors duration-200 ease-editorial disabled:opacity-40 ${cls}`}
     >
       {pending ? "Sending" : children}
@@ -70,17 +78,27 @@ function SubmitButton({ children, tone }: { children: string; tone: "primary" | 
   );
 }
 
-export function PendingEventCard({ eventId, category, occurredAt, windowExpiresAt, allyName }: Props) {
+export function PendingEventCard({ eventId, category, clock, windowExpiresAt, allyName }: Props) {
   const { text, expired } = useCountdown(windowExpiresAt);
   const [note, setNote] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [showContest, setShowContest] = useState(false);
 
-  const [discloseState, disclose] = useFormState<DiscloseState, FormData>(discloseAction, {});
-  const [contestState, contest] = useFormState<ActionState, FormData>(contestAction, {});
+  const [contestNote, setContestNote] = useState("");
+  /** What to show when his words read as a crisis, and which form they came from. */
+  const [crisis, setCrisis] = useState<{ message: string; from: "disclose" | "contest" | "draft" } | null>(null);
 
-  const clock = new Date(occurredAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const [discloseState, disclose] = useActionState<ResolveState, FormData>(async (previous, formData) => {
+    const next = await discloseAction(previous, formData);
+    if (next.crisis) setCrisis({ message: next.crisis.message, from: "disclose" });
+    return next;
+  }, {});
+  const [contestState, contest] = useActionState<ResolveState, FormData>(async (previous, formData) => {
+    const next = await contestAction(previous, formData);
+    if (next.crisis) setCrisis({ message: next.crisis.message, from: "contest" });
+    return next;
+  }, {});
 
   async function askElerii() {
     setDrafting(true);
@@ -92,6 +110,15 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
         body: JSON.stringify({ eventId, startingWords: note || undefined }),
       });
       const data = (await response.json()) as { text?: string; error?: string; crisis?: boolean };
+      if (data.crisis && data.text) {
+        // People to call, not words to send. It must never land in the note.
+        setCrisis({ message: data.text, from: "draft" });
+        return;
+      }
+      if (response.status === 429) {
+        setDraftError("Ẹlẹ́rìí has drafted enough for one hour. Your own words are better anyway.");
+        return;
+      }
       if (!response.ok || !data.text) {
         setDraftError("Ẹlẹ́rìí could not draft anything just now. Your own words are better anyway.");
         return;
@@ -102,15 +129,6 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
     } finally {
       setDrafting(false);
     }
-  }
-
-  if (discloseState.crisis) {
-    return (
-      <Card tone="alert" className="p-8">
-        <Eyebrow>Stop</Eyebrow>
-        <p className="mt-4 whitespace-pre-line text-sm text-ink">{discloseState.crisis}</p>
-      </Card>
-    );
   }
 
   if (discloseState.ok) {
@@ -134,6 +152,41 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
     );
   }
 
+  if (crisis) {
+    const contesting = crisis.from === "contest";
+    const words = contesting ? contestNote : note;
+    const problem = contesting ? contestState.error : discloseState.error;
+    return (
+      <Card tone="alert" className="p-8">
+        <Eyebrow>Stop</Eyebrow>
+        <p className="mt-4 whitespace-pre-line text-sm text-ink">{crisis.message}</p>
+
+        <div className="mt-8 border-t border-border pt-6">
+          <p className="text-sm text-muted">Nothing has been sent to {allyName} yet. You can still send him this:</p>
+          <p className="mt-3 whitespace-pre-line border-l-2 border-border pl-4 text-sm text-ink">{words}</p>
+          <form action={contesting ? contest : disclose} className="mt-6 flex flex-wrap items-center gap-5">
+            <input type="hidden" name="eventId" value={eventId} />
+            <input type="hidden" name="note" value={words} />
+            <input type="hidden" name="confirmed" value="yes" />
+            <SubmitButton tone="primary">Send it to him now</SubmitButton>
+            <button
+              type="button"
+              onClick={() => setCrisis(null)}
+              className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline"
+            >
+              Go back
+            </button>
+          </form>
+          {problem && (
+            <div className="mt-4">
+              <Notice tone="alert">{problem}</Notice>
+            </div>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <Card tone="steel" className="p-8">
       <div className="flex flex-wrap items-baseline justify-between gap-4">
@@ -147,7 +200,9 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
 
       <p className="mt-4 text-sm text-muted">
         {EVENT_CATEGORY_LABELS[category]} at {clock}. Nothing has been sent to {allyName}.
-        {expired ? " The window has closed." : " He will not know unless you tell him, or the window lapses."}
+        {expired
+          ? " The window has closed, and it will be reported as it stands."
+          : " He will not know unless you tell him, or the window lapses."}
       </p>
 
       <form action={disclose} className="mt-8 space-y-4">
@@ -155,6 +210,7 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
         <textarea
           name="note"
           value={note}
+          aria-label="What you want to tell him"
           onChange={(event) => setNote(event.target.value)}
           maxLength={DISCLOSURE_NOTE_MAX_LENGTH}
           rows={4}
@@ -163,11 +219,13 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
         />
 
         <div className="flex flex-wrap items-center gap-4">
-          <SubmitButton tone="primary">Tell him yourself</SubmitButton>
+          <SubmitButton tone="primary" disabled={expired}>
+            Tell him yourself
+          </SubmitButton>
           <button
             type="button"
             onClick={askElerii}
-            disabled={drafting}
+            disabled={drafting || expired}
             className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40"
           >
             {drafting ? "Ẹlẹ́rìí is writing" : "Ask Ẹlẹ́rìí for words"}
@@ -199,6 +257,9 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
             </p>
             <textarea
               name="note"
+              value={contestNote}
+              onChange={(event) => setContestNote(event.target.value)}
+              aria-label="What he should know about it"
               maxLength={DISCLOSURE_NOTE_MAX_LENGTH}
               rows={2}
               placeholder="Optional — what he should know about it."
@@ -206,7 +267,9 @@ export function PendingEventCard({ eventId, category, occurredAt, windowExpiresA
             />
             {contestState.error && <Notice tone="alert">{contestState.error}</Notice>}
             <div className="flex gap-4">
-              <SubmitButton tone="ghost">Mark as contested</SubmitButton>
+              <SubmitButton tone="ghost" disabled={expired}>
+                Mark as contested
+              </SubmitButton>
               <button
                 type="button"
                 onClick={() => setShowContest(false)}

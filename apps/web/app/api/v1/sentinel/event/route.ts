@@ -17,12 +17,13 @@ import { NextResponse } from "next/server";
 import { eventRequest } from "@eri/protocol";
 
 import { recordEvent } from "@/lib/events";
-import { authenticateDevice, readEnvelope } from "@/lib/sentinel";
+import { LIMITS } from "@/lib/rate-limit";
+import { authenticateDevice, readEnvelope, sentinelRoute } from "@/lib/sentinel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+export const POST = sentinelRoute(async (request: NextRequest) => {
   const read = await readEnvelope(request, eventRequest);
   if (!read.ok) return read.response;
 
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
     nonce: envelope.nonce,
     signature,
     raw,
+    limit: LIMITS.event,
   });
   if (!auth.ok) return auth.response;
 
@@ -54,4 +56,4 @@ export async function POST(request: NextRequest) {
     state: "PENDING",
     windowExpiresAt: windowExpiresAt.toISOString(),
   });
-}
+});

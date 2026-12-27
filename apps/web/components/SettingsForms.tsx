@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { useFormState, useFormStatus } from "react-dom";
+import { useActionState, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { GRACE_WINDOW_MAX_MINUTES, GRACE_WINDOW_MIN_MINUTES } from "@eri/protocol";
 
+import { setNameAction } from "@/app/actions/account";
 import { revokeCovenantAction, setGraceWindowAction, type ActionState } from "@/app/actions/covenant";
 import { Field, Notice, inputClass } from "@/components/ui";
+import { keepFields } from "@/lib/forms";
 
 function Submit({ children, tone }: { children: React.ReactNode; tone: "primary" | "danger" }) {
   const { pending } = useFormStatus();
@@ -25,11 +27,11 @@ function Submit({ children, tone }: { children: React.ReactNode; tone: "primary"
 }
 
 export function GraceWindowForm({ current, allyName }: { current: number; allyName: string }) {
-  const [state, action] = useFormState<ActionState, FormData>(setGraceWindowAction, {});
+  const [state, action] = useActionState<ActionState, FormData>(setGraceWindowAction, {});
   const [value, setValue] = useState(current);
 
   return (
-    <form action={action} className="max-w-prose space-y-6">
+    <form action={action} onSubmit={keepFields(action)} className="max-w-prose space-y-6">
       <Field
         label="Grace window"
         hint={`How long you get to speak first. ${GRACE_WINDOW_MIN_MINUTES}–${GRACE_WINDOW_MAX_MINUTES} minutes.`}
@@ -55,9 +57,38 @@ export function GraceWindowForm({ current, allyName }: { current: number; allyNa
       </p>
 
       {state.error && <Notice tone="alert">{state.error}</Notice>}
-      {state.ok && <p className="text-xs text-sage">Saved. {allyName} has been told.</p>}
+      {state.ok && (
+        <p className="text-xs text-steel">
+          {state.value === "unchanged" ? "That is what it already was." : `Saved. ${allyName} has been told.`}
+        </p>
+      )}
 
       <Submit tone="primary">Save</Submit>
+    </form>
+  );
+}
+
+/** What the other man sees him called, on the page and in every email. */
+export function NameForm({ current }: { current: string | null }) {
+  const [state, action] = useActionState<ActionState, FormData>(setNameAction, {});
+  return (
+    <form action={action} onSubmit={keepFields(action)} className="max-w-prose space-y-6">
+      <Field
+        label="Your name"
+        hint="What the other man sees. Leave it empty and he sees the first part of your email address."
+      >
+        <input
+          type="text"
+          name="name"
+          defaultValue={current ?? ""}
+          maxLength={40}
+          autoComplete="name"
+          className={inputClass}
+        />
+      </Field>
+      {state.error && <Notice tone="alert">{state.error}</Notice>}
+      {state.ok && <p className="text-xs text-steel">Saved.</p>}
+      <Submit tone="primary">Save the name</Submit>
     </form>
   );
 }
@@ -69,14 +100,22 @@ export function GraceWindowForm({ current, allyName }: { current: number; allyNa
  * it. Consent is revocable but never silently, and a man is entitled to know
  * exactly what pressing this does before he presses it.
  */
-export function RevokeForm({ covenantId, allyName }: { covenantId: string; allyName: string }) {
-  const [state, action] = useFormState<ActionState, FormData>(revokeCovenantAction, {});
+export function RevokeForm({
+  covenantId,
+  allyName: otherName,
+  as,
+}: {
+  covenantId: string;
+  allyName: string;
+  as: "subject" | "ally";
+}) {
+  const [state, action] = useActionState<ActionState, FormData>(revokeCovenantAction, {});
   const [open, setOpen] = useState(false);
 
   if (state.ok) {
     return (
       <Notice tone="alert">
-        The covenant has ended. {allyName} was told immediately, and it is permanently marked as ended by you.
+        The covenant has ended. {otherName} was told immediately, and it is permanently marked as ended by you.
       </Notice>
     );
   }
@@ -88,20 +127,21 @@ export function RevokeForm({ covenantId, allyName }: { covenantId: string; allyN
         onClick={() => setOpen(true)}
         className="text-sm text-muted underline-offset-4 hover:text-alert hover:underline"
       >
-        End this covenant
+        {as === "subject" ? "End this covenant" : "Step down as his ally"}
       </button>
     );
   }
 
   return (
-    <form action={action} className="max-w-prose space-y-5 border border-alert/40 p-6">
+    <form action={action} onSubmit={keepFields(action)} className="max-w-prose space-y-5 border border-alert/40 p-6">
       <input type="hidden" name="covenantId" value={covenantId} />
 
       <p className="text-sm text-ink">Before you do this, here is exactly what happens.</p>
       <ul className="space-y-2 text-sm text-muted">
-        <li>— {allyName} is notified immediately. Not tomorrow, not in a digest. Immediately.</li>
+        <li>— {otherName} is notified immediately. Not tomorrow, not in a digest. Immediately.</li>
         <li>— The covenant is permanently marked as ended by you. That mark does not come off.</li>
-        <li>— Your devices are retired and stop reporting.</li>
+        <li>— {as === "subject" ? "Your" : "His"} devices are retired and stop reporting.</li>
+        <li>— Nothing further is sent {as === "subject" ? "to him" : "to you"}, including about a window that is open now.</li>
         <li>— Nothing already recorded is deleted. Events are never deleted.</li>
       </ul>
       <p className="text-sm text-muted">
@@ -116,7 +156,7 @@ export function RevokeForm({ covenantId, allyName }: { covenantId: string; allyN
       {state.error && <Notice tone="alert">{state.error}</Notice>}
 
       <div className="flex flex-wrap items-center gap-4">
-        <Submit tone="danger">End the covenant and tell {allyName}</Submit>
+        <Submit tone="danger">End the covenant and tell {otherName}</Submit>
         <button
           type="button"
           onClick={() => setOpen(false)}

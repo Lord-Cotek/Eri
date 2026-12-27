@@ -19,7 +19,7 @@ import type { ActorRole, Covenant } from "@prisma/client";
 import { GRACE_WINDOW_DEFAULT_MINUTES, GRACE_WINDOW_MAX_MINUTES, GRACE_WINDOW_MIN_MINUTES } from "@eri/protocol";
 
 import { prisma } from "@/lib/prisma";
-import { COPY, notify } from "@/lib/notify";
+import { COPY, deliver, notify, recordNotification } from "@/lib/notify";
 import { sendMail } from "@/lib/mailer";
 import { siteUrl } from "@/lib/env";
 
@@ -187,32 +187,37 @@ export async function acceptCovenant(input: { token: string; allyId: string }): 
 
   const now = new Date();
 
-  await prisma.$transaction(async (tx) => {
-    await tx.covenant.update({
-      where: { id: covenant.id },
+  const deliveries = await prisma.$transaction(async (tx) => {
+    // Guarded on PENDING: two people holding the same link cannot both sign it.
+    const signed = await tx.covenant.updateMany({
+      where: { id: covenant.id, status: "PENDING" },
       data: { allyId: input.allyId, allySignedAt: now, status: "ACTIVE", activatedAt: now },
     });
+    if (signed.count === 0) return null;
 
     const ally = await tx.user.findUnique({ where: { id: input.allyId }, select: { name: true, email: true } });
+    const subject = "Ẹ̀rí — your covenant is active";
 
-    await notify({
-      userId: covenant.subjectId,
-      kind: "COVENANT_ACTIVATED",
-      body: COPY.covenantActivated(displayName(ally)),
-      covenantId: covenant.id,
-      subject: "Ẹ̀rí — your covenant is active",
-      db: tx,
-    });
-
-    await notify({
-      userId: input.allyId,
-      kind: "COVENANT_ACTIVATED",
-      body: COPY.covenantActivated(displayName(covenant.subject)),
-      covenantId: covenant.id,
-      subject: "Ẹ̀rí — your covenant is active",
-      db: tx,
-    });
+    return [
+      await recordNotification(tx, {
+        userId: covenant.subjectId,
+        kind: "COVENANT_ACTIVATED",
+        body: COPY.covenantActivated(displayName(ally)),
+        covenantId: covenant.id,
+        subject,
+      }),
+      await recordNotification(tx, {
+        userId: input.allyId,
+        kind: "COVENANT_ACTIVATED",
+        body: COPY.covenantActivated(displayName(covenant.subject)),
+        covenantId: covenant.id,
+        subject,
+      }),
+    ];
   });
+  if (!deliveries) return { ok: false, reason: "That invitation has already been settled." };
+
+  await deliver(...deliveries);
 
   return { ok: true, covenantId: covenant.id };
 }
@@ -222,20 +227,45 @@ export async function declineCovenant(input: { token: string; allyId: string }):
   if (!covenant) return { ok: false, reason: "That invitation does not exist." };
   if (covenant.status !== "PENDING") return { ok: false, reason: "That invitation has already been settled." };
 
-  await prisma.$transaction(async (tx) => {
-    await tx.covenant.update({ where: { id: covenant.id }, data: { status: "DECLINED" } });
+  if (covenant.subjectId === input.allyId) return { ok: false, reason: "A man cannot be his own ally." };
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const declined = await tx.covenant.updateMany({
+      where: { id: covenant.id, status: "PENDING" },
+      data: { status: "DECLINED" },
+    });
+    if (declined.count === 0) return { declined: false as const };
+
     const ally = await tx.user.findUnique({ where: { id: input.allyId }, select: { name: true, email: true } });
-    await notify({
+    const delivery = await recordNotification(tx, {
       userId: covenant.subjectId,
       kind: "COVENANT_DECLINED",
       body: COPY.covenantDeclined(displayName(ally)),
       covenantId: covenant.id,
       subject: "Ẹ̀rí — your invitation was declined",
-      db: tx,
     });
+    return { declined: true as const, delivery };
   });
+  if (!outcome.declined) return { ok: false, reason: "That invitation has already been settled." };
+
+  await deliver(outcome.delivery);
 
   return { ok: true, covenantId: covenant.id };
+}
+
+/**
+ * Take back an invitation nobody has answered.
+ *
+ * Without this a mistyped address was a dead end: the covenant stayed PENDING,
+ * and a man with a covenant open cannot start another. Nothing was ever in
+ * force, so there is nobody to notify — the link simply stops working.
+ */
+export async function withdrawInvite(input: { covenantId: string; subjectId: string }): Promise<void> {
+  const withdrawn = await prisma.covenant.updateMany({
+    where: { id: input.covenantId, subjectId: input.subjectId, status: "PENDING" },
+    data: { status: "REVOKED", revokedAt: new Date(), revokedBy: "SUBJECT" },
+  });
+  if (withdrawn.count === 0) throw new Error("There is no open invitation to withdraw.");
 }
 
 /* ------------------------------------------------------------------ */
@@ -262,16 +292,17 @@ export async function revokeCovenant(input: { covenantId: string; actorId: strin
   const isSubject = covenant.subjectId === input.actorId;
   const isAlly = covenant.allyId === input.actorId;
   if (!isSubject && !isAlly) throw new Error("You are not in this covenant.");
-  if (covenant.status === "REVOKED") return;
+  if (covenant.status !== "ACTIVE") return;
 
   const role: ActorRole = isSubject ? "SUBJECT" : "ALLY";
   const now = new Date();
 
-  await prisma.$transaction(async (tx) => {
-    await tx.covenant.update({
-      where: { id: covenant.id },
+  const delivery = await prisma.$transaction(async (tx) => {
+    const ended = await tx.covenant.updateMany({
+      where: { id: covenant.id, status: "ACTIVE" },
       data: { status: "REVOKED", revokedAt: now, revokedBy: role },
     });
+    if (ended.count === 0) return null;
 
     // Retire this covenant's devices. A sentinel that keeps reporting into an
     // ended covenant is reporting on a man who withdrew his consent. Scoped by
@@ -281,21 +312,74 @@ export async function revokeCovenant(input: { covenantId: string; actorId: strin
       where: { covenantId: covenant.id, status: { not: "RETIRED" } },
       data: { status: "RETIRED", retiredAt: now },
     });
+    await tx.silence.updateMany({
+      where: { device: { covenantId: covenant.id }, endedAt: null },
+      data: { endedAt: now },
+    });
 
     const other = isSubject ? covenant.ally : covenant.subject;
-    if (other) {
-      await notify({
-        userId: other.id,
-        kind: "COVENANT_REVOKED",
-        body: isSubject
-          ? COPY.covenantRevoked(displayName(covenant.subject))
-          : `${displayName(covenant.ally)} has stepped down as your ally.`,
-        covenantId: covenant.id,
-        subject: "Ẹ̀rí — the covenant has ended",
-        db: tx,
-      });
-    }
+    if (!other) return null;
+    return recordNotification(tx, {
+      userId: other.id,
+      kind: "COVENANT_REVOKED",
+      body: isSubject
+        ? COPY.covenantRevoked(displayName(covenant.subject))
+        : COPY.allySteppedDown(displayName(covenant.ally)),
+      covenantId: covenant.id,
+      subject: "Ẹ̀rí — the covenant has ended",
+    });
   });
+
+  await deliver(delivery);
+}
+
+/* ------------------------------------------------------------------ */
+/* Retiring a device                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Retire a device, and tell the ally.
+ *
+ * A retired device is no longer expected to report, so it never raises a
+ * silence. Done quietly, that made retiring the last device the one way to go
+ * dark with nobody told — which is the thing this product exists not to allow.
+ */
+export async function retireDevice(input: { deviceId: string; subjectId: string }): Promise<void> {
+  const device = await prisma.device.findUnique({
+    where: { id: input.deviceId },
+    include: {
+      subject: { select: { name: true, email: true } },
+      covenant: { select: { id: true, status: true, allyId: true } },
+    },
+  });
+  if (!device || device.subjectId !== input.subjectId) throw new Error("That is not your device.");
+  if (device.status === "RETIRED") return;
+
+  const now = new Date();
+  const delivery = await prisma.$transaction(async (tx) => {
+    const retired = await tx.device.updateMany({
+      where: { id: device.id, status: { not: "RETIRED" } },
+      data: { status: "RETIRED", retiredAt: now },
+    });
+    if (retired.count === 0) return null;
+
+    // It has stopped being expected, so it has stopped being silent.
+    await tx.silence.updateMany({ where: { deviceId: device.id, endedAt: null }, data: { endedAt: now } });
+
+    if (device.covenant.status !== "ACTIVE" || !device.covenant.allyId) return null;
+    const remaining = await tx.device.count({
+      where: { covenantId: device.covenantId, status: { not: "RETIRED" } },
+    });
+    return recordNotification(tx, {
+      userId: device.covenant.allyId,
+      kind: "DEVICE_RETIRED",
+      body: COPY.deviceRetired(displayName(device.subject), device.label, remaining),
+      covenantId: device.covenantId,
+      subject: "Ẹ̀rí — a device was retired",
+    });
+  });
+
+  await deliver(delivery);
 }
 
 /* ------------------------------------------------------------------ */
@@ -323,11 +407,35 @@ export function displayName(user: { name?: string | null; email?: string | null 
   return "He";
 }
 
+export const NAME_MAX_LENGTH = 40;
+
+/**
+ * A name as he typed it, made safe to put in an email to somebody else.
+ *
+ * Letters, marks, spaces, hyphens, apostrophes and full stops between letters.
+ * No line breaks and nothing that could be read as a link: this string goes to
+ * an address he chose, in a message we send.
+ */
+export function cleanName(input: string): string | null {
+  const name = input
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}' ’.-]/gu, " ")
+    .replace(/\.(?=\S)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, NAME_MAX_LENGTH)
+    .trim();
+  return /\p{L}/u.test(name) ? name : null;
+}
+
 /** The covenant this man is the subject of, if any. */
 export async function subjectCovenant(userId: string) {
   return prisma.covenant.findFirst({
     where: { subjectId: userId, status: { in: ["PENDING", "ACTIVE"] } },
-    include: { ally: { select: { id: true, name: true, email: true } } },
+    include: {
+      subject: { select: { timeZone: true } },
+      ally: { select: { id: true, name: true, email: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -342,20 +450,49 @@ export async function subjectCovenant(userId: string) {
  */
 export async function endedCovenant(userId: string) {
   return prisma.covenant.findFirst({
-    where: { status: "REVOKED", OR: [{ subjectId: userId }, { allyId: userId }] },
+    // `activatedAt` keeps out an invitation that was withdrawn before anyone
+    // answered it. Nothing was in force, so nothing ended.
+    where: { status: "REVOKED", activatedAt: { not: null }, OR: [{ subjectId: userId }, { allyId: userId }] },
     include: {
-      subject: { select: { id: true, name: true, email: true } },
+      subject: { select: { id: true, name: true, email: true, timeZone: true } },
       ally: { select: { id: true, name: true, email: true } },
     },
     orderBy: { revokedAt: "desc" },
   });
 }
 
-/** The covenant this man is the ally in, if any. */
-export async function allyCovenant(userId: string) {
-  return prisma.covenant.findFirst({
-    where: { allyId: userId, status: { in: ["ACTIVE", "REVOKED"] } },
-    include: { subject: { select: { id: true, name: true, email: true } } },
+/** The last invitation he sent, if it was declined and he has not started again. */
+export async function declinedInvite(userId: string) {
+  const latest = await prisma.covenant.findFirst({
+    where: { subjectId: userId },
     orderBy: { createdAt: "desc" },
+    select: { status: true, inviteEmail: true },
+  });
+  return latest?.status === "DECLINED" ? latest : null;
+}
+
+/**
+ * Every covenant this man is the ally in: the open ones, newest first, and
+ * otherwise the last one that ended.
+ *
+ * A man may be asked by more than one friend. Reading only the newest covenant
+ * meant that signing a second one hid the first — and that a second one ending
+ * hid a first that was still open.
+ */
+export async function allyCovenants(userId: string) {
+  const include = { subject: { select: { id: true, name: true, email: true, timeZone: true } } } as const;
+
+  const active = await prisma.covenant.findMany({
+    where: { allyId: userId, status: "ACTIVE" },
+    include,
+    orderBy: { createdAt: "desc" },
+  });
+  if (active.length > 0) return active;
+
+  return prisma.covenant.findMany({
+    where: { allyId: userId, status: "REVOKED" },
+    include,
+    orderBy: { revokedAt: "desc" },
+    take: 1,
   });
 }

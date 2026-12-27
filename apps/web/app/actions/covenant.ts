@@ -15,19 +15,39 @@ import { currentUserId } from "@/lib/auth";
 import {
   acceptCovenant,
   clampGraceWindow,
+  cleanName,
   createCovenant,
   declineCovenant,
   displayName,
   issuePairingCode,
   resendInvite,
+  retireDevice,
   revokeCovenant,
   sendInvite,
   subjectCovenant,
+  withdrawInvite,
 } from "@/lib/covenant";
 import { COPY, notify } from "@/lib/notify";
 import { prisma } from "@/lib/prisma";
+import { LIMITS, takeOne } from "@/lib/rate-limit";
 
 export type ActionState = { error?: string; ok?: boolean; value?: string };
+
+/**
+ * What an error is allowed to say. Our own sentences are written to be read;
+ * anything from the database or the network is not, and says too much.
+ */
+function sentence(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.constructor === Error) return error.message;
+  console.error("[covenant]", error);
+  return fallback;
+}
+
+/** Keep the name he gave on the form, if he gave one. */
+async function keepName(userId: string, formData: FormData): Promise<void> {
+  const name = cleanName(String(formData.get("name") ?? ""));
+  if (name) await prisma.user.update({ where: { id: userId }, data: { name } });
+}
 
 export async function createCovenantAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const userId = await currentUserId();
@@ -36,15 +56,24 @@ export async function createCovenantAction(_prev: ActionState, formData: FormDat
   const agreed = formData.get("agree") === "on";
   if (!agreed) return { error: "You have to read and sign the terms before a covenant exists." };
 
-  const allyEmail = String(formData.get("allyEmail") ?? "").trim().toLowerCase() || undefined;
+  const allyEmail = String(formData.get("allyEmail") ?? "").trim().toLowerCase();
   const grace = Number(formData.get("graceWindowMinutes") ?? 30);
 
+  if (!allyEmail || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(allyEmail)) {
+    return { error: "Give the email address of the man you are asking." };
+  }
+
+  const allowed = await takeOne(LIMITS.invite, userId);
+  if (!allowed.ok) return { error: "You have sent a lot of invitations today. Try again tomorrow." };
+
   try {
+    await keepName(userId, formData);
     const me = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } });
+    if (me?.email?.toLowerCase() === allyEmail) return { error: "A man cannot be his own ally." };
     const covenant = await createCovenant({ subjectId: userId, allyEmail, graceWindowMinutes: grace });
     await sendInvite(covenant, displayName(me));
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not start the covenant." };
+    return { error: sentence(error, "Could not start the covenant.") };
   }
 
   revalidatePath("/subject");
@@ -60,6 +89,9 @@ export async function resendInviteAction(_prev: ActionState, formData: FormData)
   const userId = await currentUserId();
   if (!userId) return { error: "Sign in first." };
 
+  const allowed = await takeOne(LIMITS.invite, userId);
+  if (!allowed.ok) return { error: "That is enough emails for one day. Send him the link below yourself." };
+
   try {
     const delivered = await resendInvite({
       covenantId: String(formData.get("covenantId") ?? ""),
@@ -70,8 +102,23 @@ export async function resendInviteAction(_prev: ActionState, formData: FormData)
       ? { ok: true }
       : { error: "It could not be sent. Send him the link below yourself." };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not send it." };
+    return { error: sentence(error, "Could not send it.") };
   }
+}
+
+/** Take back an unanswered invitation, so he can ask somebody else. */
+export async function withdrawInviteAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const userId = await currentUserId();
+  if (!userId) return { error: "Sign in first." };
+
+  try {
+    await withdrawInvite({ covenantId: String(formData.get("covenantId") ?? ""), subjectId: userId });
+  } catch (error) {
+    return { error: sentence(error, "Could not withdraw it.") };
+  }
+
+  revalidatePath("/subject");
+  redirect("/covenant/new");
 }
 
 export async function acceptCovenantAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -83,6 +130,7 @@ export async function acceptCovenantAction(_prev: ActionState, formData: FormDat
     return { error: "You have to read and sign the terms before you are anybody's ally." };
   }
 
+  await keepName(userId, formData);
   const result = await acceptCovenant({ token, allyId: userId });
   if (!result.ok) return { error: result.reason };
 
@@ -97,7 +145,7 @@ export async function declineCovenantAction(_prev: ActionState, formData: FormDa
   const result = await declineCovenant({ token: String(formData.get("token") ?? ""), allyId: userId });
   if (!result.ok) return { error: result.reason };
 
-  redirect("/");
+  redirect("/ally?declined=1");
 }
 
 /**
@@ -118,7 +166,7 @@ export async function revokeCovenantAction(_prev: ActionState, formData: FormDat
   try {
     await revokeCovenant({ covenantId, actorId: userId });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not end the covenant." };
+    return { error: sentence(error, "Could not end the covenant.") };
   }
 
   revalidatePath("/settings");
@@ -141,7 +189,7 @@ export async function setGraceWindowAction(_prev: ActionState, formData: FormDat
   if (!covenant) return { error: "You are not the subject of an open covenant." };
 
   const minutes = clampGraceWindow(requested);
-  if (minutes === covenant.graceWindowMinutes) return { ok: true };
+  if (minutes === covenant.graceWindowMinutes) return { ok: true, value: "unchanged" };
 
   await prisma.covenant.update({ where: { id: covenant.id }, data: { graceWindowMinutes: minutes } });
 
@@ -175,23 +223,24 @@ export async function issuePairingCodeAction(_prev: ActionState, _formData: Form
   if (!covenant) return { error: "Start a covenant before adding a device." };
   if (covenant.status !== "ACTIVE") return { error: "Your ally has not signed yet." };
 
+  const allowed = await takeOne(LIMITS.pairingCode, userId);
+  if (!allowed.ok) return { error: "That is a lot of codes. Use the last one, or try again in an hour." };
+
   const { code } = await issuePairingCode(covenant.id);
   revalidatePath("/devices");
   return { ok: true, value: code };
 }
 
+/** Retiring a device tells the ally. That is stated beside the button too. */
 export async function retireDeviceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const userId = await currentUserId();
   if (!userId) return { error: "Sign in first." };
 
-  const deviceId = String(formData.get("deviceId") ?? "");
-  const device = await prisma.device.findUnique({ where: { id: deviceId }, select: { subjectId: true } });
-  if (!device || device.subjectId !== userId) return { error: "That is not your device." };
-
-  await prisma.device.update({
-    where: { id: deviceId },
-    data: { status: "RETIRED", retiredAt: new Date() },
-  });
+  try {
+    await retireDevice({ deviceId: String(formData.get("deviceId") ?? ""), subjectId: userId });
+  } catch (error) {
+    return { error: sentence(error, "Could not retire it.") };
+  }
 
   revalidatePath("/devices");
   return { ok: true };

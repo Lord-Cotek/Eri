@@ -7,6 +7,7 @@ import { Shell } from "@/components/Shell";
 import { Eyebrow } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
 import { TERMS_VERSION, covenantTerms, subjectCovenant } from "@/lib/covenant";
+import { prisma } from "@/lib/prisma";
 
 export const metadata: Metadata = { title: "Start a covenant", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -17,6 +18,8 @@ export default async function NewCovenant() {
 
   const existing = await subjectCovenant(userId);
   if (existing) redirect("/subject");
+
+  const me = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
 
   return (
     <Shell>
@@ -37,7 +40,7 @@ export default async function NewCovenant() {
       </section>
 
       <section className="mt-10 border-t border-border pt-10">
-        <CovenantForm />
+        <CovenantForm name={me?.name ?? null} />
       </section>
     </Shell>
   );

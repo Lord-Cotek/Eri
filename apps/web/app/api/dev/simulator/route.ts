@@ -17,6 +17,8 @@ import { currentUserId } from "@/lib/auth";
 import { lapseExpiredEvents } from "@/lib/events";
 import { sweepSilences } from "@/lib/silence";
 import { generateDueDigests } from "@/lib/digest";
+import { prisma } from "@/lib/prisma";
+import { addDays, calendarDay, dayStart, zoneOf } from "@/lib/time";
 import { simAntecedent, simDevices, simFire, simHeartbeat, simRegister, simulatorEnabled } from "@/lib/dev-simulator";
 
 export const runtime = "nodejs";
@@ -37,15 +39,15 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("devices") }),
 ]);
 
-/** "01:14" → today at that time, or yesterday if that is still ahead of now. */
-function wallClock(input: string): Date {
+/** "01:14" on his clock → today at that time, or yesterday if that is still ahead of now. */
+function wallClock(input: string, zone: string): Date {
   const match = /^(\d{1,2}):(\d{2})$/.exec(input.trim());
   const now = new Date();
   if (!match) return now;
-  const at = new Date(now);
-  at.setHours(Number(match[1]), Number(match[2]), 0, 0);
-  if (at.getTime() > now.getTime()) at.setDate(at.getDate() - 1);
-  return at;
+  const minutes = Number(match[1]) * 60 + Number(match[2]);
+  const today = calendarDay(now, zone);
+  const at = (day: Date) => new Date(dayStart(day, zone).getTime() + minutes * 60_000);
+  return at(today) > now ? at(addDays(today, -1)) : at(today);
 }
 
 export async function POST(request: NextRequest) {
@@ -53,6 +55,8 @@ export async function POST(request: NextRequest) {
 
   const userId = await currentUserId();
   if (!userId) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
+
+  const zone = zoneOf(await prisma.user.findUnique({ where: { id: userId }, select: { timeZone: true } }));
 
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "MALFORMED" }, { status: 400 });
@@ -70,7 +74,7 @@ export async function POST(request: NextRequest) {
           deviceId: input.deviceId,
           category: input.category,
           confidence: input.confidence ?? 0.82,
-          occurredAt: input.at ? wallClock(input.at) : new Date(),
+          occurredAt: input.at ? wallClock(input.at, zone) : new Date(),
         });
         return NextResponse.json({ ok: true, ...result });
       }

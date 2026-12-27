@@ -15,12 +15,15 @@ import { HEARTBEAT_INTERVAL_MINUTES, registerRequest } from "@eri/protocol";
 import { verifyEnvelope } from "@eri/protocol/signing";
 
 import { prisma } from "@/lib/prisma";
-import { claimNonce, protocolError, readEnvelope } from "@/lib/sentinel";
+import { claimNonce, limitRegistration, protocolError, readEnvelope, sentinelRoute } from "@/lib/sentinel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+export const POST = sentinelRoute(async (request: NextRequest) => {
+  const limited = await limitRegistration(request);
+  if (limited) return limited;
+
   const read = await readEnvelope(request, registerRequest);
   if (!read.ok) return read.response;
 
@@ -91,4 +94,4 @@ export async function POST(request: NextRequest) {
     graceWindowMinutes: pairing.covenant.graceWindowMinutes,
     heartbeatIntervalMinutes: HEARTBEAT_INTERVAL_MINUTES,
   });
-}
+});

@@ -1,6 +1,7 @@
 "use client";
 
-import { useFormState, useFormStatus } from "react-dom";
+import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 
 import { stillHereAction } from "@/app/actions/ally";
 import type { ActionState } from "@/app/actions/covenant";
@@ -35,7 +36,7 @@ export function StillHereButton({
   digestId?: string;
   acknowledged?: boolean;
 }) {
-  const [state, action] = useFormState<ActionState, FormData>(stillHereAction, {});
+  const [state, action] = useActionState<ActionState, FormData>(stillHereAction, {});
 
   return (
     <form action={action}>

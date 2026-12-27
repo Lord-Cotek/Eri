@@ -9,8 +9,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      // Every surface that belongs to a particular man. The landing page and
-      // the sign-in page are the only public ones.
+      // Every surface that belongs to a particular man. Everything
+      // else is public.
       disallow: ["/subject", "/ally", "/devices", "/settings", "/covenant/", "/simulator", "/api/"],
     },
     sitemap: `${base}/sitemap.xml`,

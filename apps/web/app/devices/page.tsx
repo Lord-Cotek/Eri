@@ -12,9 +12,9 @@ import { PairingCodeButton, RetireDeviceButton } from "@/components/DeviceContro
 import { Shell } from "@/components/Shell";
 import { Card, Eyebrow, TONE_TEXT, type Tone } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
-import { subjectCovenant } from "@/lib/covenant";
+import { displayName, subjectCovenant } from "@/lib/covenant";
 import { devicesFor } from "@/lib/queries";
-import { dayAndTime, humanDuration } from "@/lib/time";
+import { dayAndTime, humanDuration, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
 export const metadata: Metadata = { title: "Devices", robots: { index: false } };
@@ -38,6 +38,8 @@ export default async function DevicesPage() {
 
   const covenant = await subjectCovenant(userId);
   const devices = await devicesFor(userId);
+  const zone = zoneOf(covenant?.subject);
+  const allyName = covenant?.ally ? displayName(covenant.ally) : "your ally";
 
   return (
     <Shell active="/devices" showSimulator={simulatorEnabled()}>
@@ -62,7 +64,7 @@ export default async function DevicesPage() {
             <Card className="p-8">
               <p className="text-sm text-muted">
                 {covenant?.status === "ACTIVE"
-                  ? "No devices yet. Mint a pairing code and register one."
+                  ? "No devices yet. The Android and iPhone apps are still being built. Until one is out, there is nothing to pair and nothing can be reported."
                   : "Devices can be registered once your ally has signed."}
               </p>
             </Card>
@@ -92,20 +94,20 @@ export default async function DevicesPage() {
                       </p>
                     )}
 
-                    <p className="mt-1 text-xs text-muted">
+                    <p className="mt-2 text-xs text-muted">
                       {device.lastHeartbeatAt
-                        ? `Last reported ${humanDuration(since)} ago, at ${dayAndTime(device.lastHeartbeatAt)}.`
-                        : `Registered ${dayAndTime(device.registeredAt)}. It has never reported.`}
+                        ? `Last reported ${humanDuration(since)} ago, at ${dayAndTime(device.lastHeartbeatAt, zone)}.`
+                        : `Registered ${dayAndTime(device.registeredAt, zone)}. It has never reported.`}
                     </p>
 
                     {device.silences[0] && (
                       <p className="mt-3 border-l-2 border-alert/40 pl-4 text-xs text-alert">
-                        Silent since {dayAndTime(device.silences[0].startedAt)} ({device.silences[0].severity.toLowerCase()}).
+                        Silent since {dayAndTime(device.silences[0].startedAt, zone)} ({device.silences[0].severity.toLowerCase()}).
                       </p>
                     )}
 
                     <div className="mt-4">
-                      <RetireDeviceButton deviceId={device.id} />
+                      <RetireDeviceButton deviceId={device.id} allyName={allyName} />
                     </div>
                   </li>
                 );
@@ -122,7 +124,7 @@ export default async function DevicesPage() {
               code in an inbox is a pairing code in somebody else&apos;s hands.
             </p>
             <div className="mt-6">
-              <PairingCodeButton />
+              <PairingCodeButton simulator={simulatorEnabled()} />
             </div>
           </section>
         )}

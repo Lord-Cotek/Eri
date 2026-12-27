@@ -16,12 +16,13 @@ import { NextResponse } from "next/server";
 import { HEARTBEAT_INTERVAL_MINUTES, heartbeatRequest } from "@eri/protocol";
 
 import { prisma } from "@/lib/prisma";
-import { authenticateDevice, readEnvelope } from "@/lib/sentinel";
+import { LIMITS } from "@/lib/rate-limit";
+import { authenticateDevice, readEnvelope, sentinelRoute } from "@/lib/sentinel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+export const POST = sentinelRoute(async (request: NextRequest) => {
   const read = await readEnvelope(request, heartbeatRequest);
   if (!read.ok) return read.response;
 
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
     nonce: envelope.nonce,
     signature,
     raw,
+    limit: LIMITS.heartbeat,
     allowInactiveCovenant: true,
   });
   if (!auth.ok) return auth.response;
@@ -64,4 +66,4 @@ export async function POST(request: NextRequest) {
     heartbeatIntervalMinutes: HEARTBEAT_INTERVAL_MINUTES,
     covenantActive: auth.device.covenantActive,
   });
-}
+});

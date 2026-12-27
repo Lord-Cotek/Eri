@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { PublicLinks } from "@/components/PublicPage";
 import { EriMark } from "@/components/ui/EriMark";
 import { Button, CotekEyebrow, Eyebrow } from "@/components/ui";
 
@@ -159,7 +160,7 @@ export default function Landing() {
 
           <div className="mt-12 flex flex-wrap items-center gap-4">
             <Button href="/covenant/new">Start a covenant</Button>
-            <Link href="/covenant/new#terms" className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
+            <Link href="/terms" className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
               Read the terms first
             </Link>
           </div>
@@ -169,12 +170,7 @@ export default function Landing() {
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-4xl flex-col gap-3 px-6 py-10 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           <CotekEyebrow />
-          <div className="flex flex-wrap items-center gap-5">
-            <Link href="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
-              Privacy
-            </Link>
-            <p>For adults, entered freely, by both.</p>
-          </div>
+          <PublicLinks />
         </div>
       </footer>
     </div>

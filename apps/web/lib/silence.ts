@@ -14,7 +14,7 @@ import "server-only";
 
 import { silenceThresholdsFor } from "@eri/protocol";
 
-import { COPY, notify } from "@/lib/notify";
+import { COPY, deliver, recordNotification } from "@/lib/notify";
 import { prisma } from "@/lib/prisma";
 
 export type SilenceSweepResult = { opened: number; escalated: number; allyNotified: number };
@@ -81,20 +81,27 @@ export async function sweepSilences(now = new Date()): Promise<SilenceSweepResul
     });
     if (covenant?.status !== "ACTIVE" || !covenant.allyId) continue;
 
-    // Claim before notifying, so two overlapping sweeps cannot double-alert.
-    const claimed = await prisma.silence.updateMany({
-      where: { id: silence.id, allyNotifiedAt: null },
-      data: { allyNotifiedAt: now },
+    // Claim and record together, so two overlapping sweeps cannot double-alert
+    // and a failure cannot leave an alert marked as sent that never was.
+    const allyId = covenant.allyId;
+    const outcome = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.silence.updateMany({
+        where: { id: silence.id, allyNotifiedAt: null },
+        data: { allyNotifiedAt: now },
+      });
+      if (claimed.count === 0) return { claimed: false as const };
+      const delivery = await recordNotification(tx, {
+        userId: allyId,
+        kind: "SILENCE_ALERT",
+        body: COPY.silenceAlert(device.label, now.getTime() - lastSeen.getTime()),
+        covenantId: covenant.id,
+        subject: "Ẹ̀rí — a device has gone quiet",
+      });
+      return { claimed: true as const, delivery };
     });
-    if (claimed.count === 0) continue;
+    if (!outcome.claimed) continue;
 
-    await notify({
-      userId: covenant.allyId,
-      kind: "SILENCE_ALERT",
-      body: COPY.silenceAlert(device.label, now.getTime() - lastSeen.getTime()),
-      covenantId: covenant.id,
-      subject: "Ẹ̀rí — a device has gone quiet",
-    });
+    await deliver(outcome.delivery);
     result.allyNotified += 1;
   }
 

@@ -1,11 +1,12 @@
 /**
  * The sweep. Vercel Cron, every 10 minutes. See vercel.json.
  *
- * Four jobs:
+ * Five jobs, and one failing does not stop the others:
  *   1. Lapse windows that ran out, and tell the allies.
  *   2. Open and escalate Silence records; tell the ally on ALERT.
  *   3. Generate last week's digests.
  *   4. Prune nonces that are older than any replay could still use.
+ *   5. Prune request counters whose window closed long ago.
  *
  * This is the only place in the system where an event resolves without a man
  * touching anything, and it is the reason the covenant does not depend on the
@@ -20,6 +21,7 @@ import { safeEqual } from "@eri/protocol/signing";
 import { generateDueDigests } from "@/lib/digest";
 import { lapseExpiredEvents } from "@/lib/events";
 import { prisma } from "@/lib/prisma";
+import { pruneRateLimits } from "@/lib/rate-limit";
 import { sweepSilences } from "@/lib/silence";
 
 export const runtime = "nodejs";
@@ -51,18 +53,29 @@ export async function GET(request: NextRequest) {
 
   const now = new Date();
 
-  const lapsed = await lapseExpiredEvents(now);
-  const silence = await sweepSilences(now);
-  const digests = await generateDueDigests(now);
-  const noncesPruned = await pruneNonces(now);
+  // Each job on its own. A digest that cannot be written must not stop the next
+  // sweep from lapsing windows, and neither may fail without the sweep saying so.
+  const failed: string[] = [];
+  async function run<T>(name: string, job: () => Promise<T>): Promise<T | null> {
+    try {
+      return await job();
+    } catch (error) {
+      console.error(`[sweep] ${name} failed`, error);
+      failed.push(name);
+      return null;
+    }
+  }
 
-  return NextResponse.json({
-    sweptAt: now.toISOString(),
-    lapsed,
-    silence,
-    digests,
-    noncesPruned,
-  });
+  const lapsed = await run("lapse", () => lapseExpiredEvents(now));
+  const silence = await run("silence", () => sweepSilences(now));
+  const digests = await run("digests", () => generateDueDigests(now));
+  const noncesPruned = await run("nonces", () => pruneNonces(now));
+  const limitsPruned = await run("limits", () => pruneRateLimits(now));
+
+  return NextResponse.json(
+    { sweptAt: now.toISOString(), lapsed, silence, digests, noncesPruned, limitsPruned, failed },
+    { status: failed.length > 0 ? 500 : 200 },
+  );
 }
 
 /** Vercel Cron issues GET; POST is here for manual invocation with the same secret. */

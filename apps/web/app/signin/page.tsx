@@ -3,11 +3,28 @@ import Link from "next/link";
 
 import { SignInForm } from "@/components/SignInForm";
 import { EriMark } from "@/components/ui/EriMark";
-import { Eyebrow } from "@/components/ui";
+import { Eyebrow, Notice } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Sign in", robots: { index: false } };
 
-export default function SignIn({ searchParams }: { searchParams: { sent?: string; callbackUrl?: string } }) {
+/**
+ * What went wrong, said so he can do something about it. NextAuth sends only a
+ * code; the ones not listed here all come to the same advice.
+ */
+const ERRORS: Record<string, string> = {
+  Verification: "That link has already been used, or it has expired. Ask for a new one.",
+  TooMany: "Too many links have been asked for. Wait fifteen minutes, then try again.",
+  EmailSignin: "The link could not be sent. Check the address and try again.",
+};
+
+export default async function SignIn(props: {
+  searchParams: Promise<{ sent?: string; callbackUrl?: string; error?: string }>;
+}) {
+  const searchParams = await props.searchParams;
+  const error = searchParams.error
+    ? (ERRORS[searchParams.error] ?? "That did not work. Ask for a new link.")
+    : undefined;
+
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
       <div className="rise">
@@ -30,6 +47,11 @@ export default function SignIn({ searchParams }: { searchParams: { sent?: string
               No password. A link arrives by email and signs you in.
             </p>
             <div className="mt-10">
+              {error && (
+                <div className="mb-6">
+                  <Notice tone="alert">{error}</Notice>
+                </div>
+              )}
               <SignInForm callbackUrl={searchParams.callbackUrl ?? "/subject"} />
             </div>
           </>

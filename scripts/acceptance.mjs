@@ -18,6 +18,7 @@ import { PrismaClient } from "@prisma/client";
 import { chromium } from "playwright";
 
 const BASE = process.env.ERI_BASE_URL ?? "http://localhost:3000";
+const ZONE = "Asia/Dubai";
 const prisma = new PrismaClient();
 
 let passed = 0;
@@ -40,7 +41,9 @@ function heading(text) {
 function sim(args) {
   return execFileSync("npx", ["eri-sim", ...args], {
     encoding: "utf8",
-    env: { ...process.env, ERI_BASE_URL: BASE, ERI_SIM_HOME: "/tmp/eri-sim-acceptance" },
+    // TZ is his, not the server's: `--at 01:14` means 01:14 where he is, and the
+    // app has to say so back while running somewhere else entirely.
+    env: { ...process.env, TZ: ZONE, ERI_BASE_URL: BASE, ERI_SIM_HOME: "/tmp/eri-sim-acceptance" },
   });
 }
 
@@ -95,11 +98,11 @@ async function main() {
   const subject = await signedInUser(`subject-${stamp}@example.com`, "Tayo");
   const ally = await signedInUser(`ally-${stamp}@example.com`, "Dele");
 
-  const subjectCtx = await browser.newContext({ baseURL: BASE });
+  const subjectCtx = await browser.newContext({ baseURL: BASE, timezoneId: ZONE });
   await subjectCtx.addCookies([subject.cookie]);
   const subjectPage = await subjectCtx.newPage();
 
-  const allyCtx = await browser.newContext({ baseURL: BASE });
+  const allyCtx = await browser.newContext({ baseURL: BASE, timezoneId: ZONE });
   await allyCtx.addCookies([ally.cookie]);
   const allyPage = await allyCtx.newPage();
 
@@ -178,6 +181,19 @@ async function main() {
   await subjectPage.goto("/subject");
   const subjectHtml = await subjectPage.content();
   check("subject sees the open window", subjectHtml.includes("Do you want to tell him yourself?"));
+  check("the time is the one on his clock, not the server's", /at\s+01:14/.test(await subjectPage.innerText("body")));
+
+  // A phone types a curly apostrophe, and the crisis check has to see through it.
+  const crisis = await subjectPage.evaluate(async (eventId) => {
+    const response = await fetch("/api/elerii/draft", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ eventId, startingWords: "I can’t keep going" }),
+    });
+    return response.json();
+  }, event.id);
+  check("a man in crisis is given people to call, not a draft", crisis.crisis === true);
+  check("his email says the same", subjectNotice?.body.includes("flagged at 01:14") ?? false);
 
   /* ── 3. Disclose inside the window ──────────────────────────────── */
   heading("3 · Disclosing inside the window shows the ally that he came forward");
@@ -265,10 +281,18 @@ async function main() {
     data: { occurredAt: lastWeek },
   });
 
-  // Earlier sweeps in this run already wrote last week's digest, for a week
-  // that had no events in it yet. Clear it so the digest is generated against
-  // the rhythm the criteria are about.
-  await prisma.digest.deleteMany({ where: { covenantId: covenant.id } });
+  // The covenant was made moments ago, so earlier sweeps must have written
+  // nothing about a week it did not exist in.
+  check(
+    "no digest is written for a week before the covenant existed",
+    (await prisma.digest.count({ where: { covenantId: covenant.id } })) === 0,
+  );
+
+  // Now let it have existed for a while.
+  await prisma.covenant.update({
+    where: { id: covenant.id },
+    data: { activatedAt: new Date(Date.now() - 21 * 86_400_000) },
+  });
 
   const digestSweep = await sweep();
   check("sweep generated a digest", digestSweep.digests >= 1);

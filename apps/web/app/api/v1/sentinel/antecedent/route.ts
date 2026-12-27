@@ -14,12 +14,13 @@ import { NextResponse } from "next/server";
 import { antecedentRequest } from "@eri/protocol";
 
 import { prisma } from "@/lib/prisma";
-import { authenticateDevice, readEnvelope } from "@/lib/sentinel";
+import { LIMITS } from "@/lib/rate-limit";
+import { authenticateDevice, readEnvelope, sentinelRoute } from "@/lib/sentinel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+export const POST = sentinelRoute(async (request: NextRequest) => {
   const read = await readEnvelope(request, antecedentRequest);
   if (!read.ok) return read.response;
 
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
     nonce: envelope.nonce,
     signature,
     raw,
+    limit: LIMITS.antecedent,
   });
   if (!auth.ok) return auth.response;
 
@@ -44,4 +46,4 @@ export async function POST(request: NextRequest) {
   });
 
   return NextResponse.json({ ok: true, antecedentId: antecedent.id });
-}
+});

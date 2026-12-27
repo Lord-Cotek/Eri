@@ -54,8 +54,8 @@ export function RhythmChart({ data }: { data: RhythmPoint[] }) {
             }}
             labelStyle={{ color: "var(--ink)" }}
           />
-          <Bar dataKey="disclosed" name="Told him himself" stackId="a" fill="var(--sage)" />
-          <Bar dataKey="lapsed" name="Window lapsed" stackId="a" fill="var(--amber)" />
+          <Bar dataKey="disclosed" name="Told him himself" stackId="a" fill="var(--sage)" isAnimationActive={false} />
+          <Bar dataKey="lapsed" name="Window lapsed" stackId="a" fill="var(--amber)" isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

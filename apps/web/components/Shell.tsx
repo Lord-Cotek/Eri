@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PublicLinks } from "@/components/PublicPage";
 import { EriMark } from "@/components/ui/EriMark";
 import { CotekEyebrow } from "@/components/ui";
 
@@ -29,17 +30,18 @@ export function Shell({
   return (
     <div className="min-h-screen">
       <header className="border-b border-border">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-6 px-6 py-5">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-4 px-6 py-5">
           <Link href="/" className="flex items-center gap-3 text-ink transition-colors hover:text-steel">
             <EriMark size={22} className="text-steel" title="Ẹ̀rí" />
             <span className="font-serif text-lg">Ẹ̀rí</span>
           </Link>
 
-          <nav className="flex items-center gap-5 text-xs uppercase tracking-[0.15em]">
+          <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs uppercase tracking-[0.15em]">
             {LINKS.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
+                aria-current={active === link.href ? "page" : undefined}
                 className={
                   active === link.href
                     ? "text-steel"
@@ -63,12 +65,7 @@ export function Shell({
       <footer className="mt-20 border-t border-border">
         <div className="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-8 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           <CotekEyebrow />
-          <div className="flex flex-wrap items-center gap-5">
-            <Link href="/privacy" className="underline-offset-4 hover:text-ink hover:underline">
-              Privacy
-            </Link>
-            <p>The image never leaves the device. Nothing here has ever seen it.</p>
-          </div>
+          <PublicLinks />
         </div>
       </footer>
     </div>

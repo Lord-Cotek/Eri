@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Playfair_Display } from "next/font/google";
+import localFont from "next/font/local";
 // Throws when required configuration is missing — including the crisis line.
 // Imported here as well as in instrumentation.ts so that `next build`, which
 // prerenders this layout, fails rather than shipping a broken deployment.
@@ -21,6 +22,18 @@ const mono = IBM_Plex_Mono({
   weight: ["300", "400", "500"],
   variable: "--font-plex-mono",
   display: "swap",
+});
+
+// Plex Mono has ẹ but cannot place a tone over it: the mark lands on the next
+// letter, in the app's own name. These two letters and the two tone marks come
+// from JetBrains Mono instead, and nothing else does.
+const yoruba = localFont({
+  src: "./fonts/yoruba-marks.woff2",
+  weight: "100 800",
+  variable: "--font-yoruba",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0300-0301, U+1EB8-1EB9" }],
 });
 
 const site = siteUrl();
@@ -65,7 +78,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${mono.variable}`}>
+    <html lang="en" className={`${display.variable} ${mono.variable} ${yoruba.variable}`}>
       <body className="min-h-screen antialiased">{children}</body>
     </html>
   );

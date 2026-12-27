@@ -6,9 +6,10 @@ import { InvitePanel } from "@/components/InvitePanel";
 import { PendingEventCard } from "@/components/PendingEventCard";
 import { RhythmChart } from "@/components/RhythmChart";
 import { Shell } from "@/components/Shell";
+import { TimeZoneSync } from "@/components/TimeZoneSync";
 import { Button, Card, Eyebrow, Notice, StatCard } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
-import { displayName, inviteUrl, subjectCovenant } from "@/lib/covenant";
+import { declinedInvite, displayName, endedCovenant, inviteUrl, subjectCovenant } from "@/lib/covenant";
 import { namePattern } from "@/lib/elerii";
 import {
   antecedentSummary,
@@ -16,10 +17,10 @@ import {
   disclosureStreakDays,
   justResolvedEvent,
   openSilences,
-  pendingEvent,
+  pendingEvents,
   recentAntecedents,
 } from "@/lib/queries";
-import { clockTime, dayAndTime, longDate } from "@/lib/time";
+import { clockTime, dayAndTime, longDate, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
 
 export const metadata: Metadata = { title: "You", robots: { index: false } };
@@ -66,11 +67,31 @@ export default async function SubjectPage() {
   const covenant = await subjectCovenant(userId);
 
   if (!covenant) {
+    const declined = await declinedInvite(userId);
+    const ended = declined ? null : await endedCovenant(userId);
+    const his = ended?.subjectId === userId ? ended : null;
     return (
       <Shell active="/subject" showSimulator={simulatorEnabled()}>
         <div className="rise max-w-prose">
           <Eyebrow>You</Eyebrow>
-          <h1 className="mt-5 font-serif text-3xl">You are not in a covenant yet.</h1>
+          <h1 className="mt-5 font-serif text-3xl">
+            {his ? "Your covenant has ended." : "You are not in a covenant yet."}
+          </h1>
+          {his && (
+            <p className="mt-4 text-sm text-muted">
+              {his.revokedBy === "ALLY" ? `${displayName(his.ally)} stepped down` : "You ended it"}
+              {his.revokedAt ? ` on ${longDate(his.revokedAt, zoneOf(his.subject))}` : ""}. Nothing is being reported
+              now. You may start again whenever you want to.
+            </p>
+          )}
+          {declined && (
+            <div className="mt-6">
+              <Notice tone="steel">
+                {declined.inviteEmail ?? "The man you asked"} declined your invitation. Nothing was recorded, and you may
+                ask someone else.
+              </Notice>
+            </div>
+          )}
           <p className="mt-4 text-sm text-muted">
             Ẹ̀rí does nothing on its own. It needs two men who both signed.
           </p>
@@ -82,11 +103,14 @@ export default async function SubjectPage() {
     );
   }
 
+  const zone = zoneOf(covenant.subject);
+  const zoneSync = <TimeZoneSync stored={covenant.subject.timeZone} />;
   const allyName = covenant.ally ? displayName(covenant.ally) : "your ally";
 
   if (covenant.status === "PENDING") {
     return (
       <Shell active="/subject" showSimulator={simulatorEnabled()}>
+        {zoneSync}
         <div className="rise max-w-prose space-y-10">
           <div>
             <Eyebrow>Waiting</Eyebrow>
@@ -96,7 +120,7 @@ export default async function SubjectPage() {
               man&apos;s consent is not a covenant.
             </p>
             <p className="mt-3 text-sm text-muted">
-              The invitation expires on {longDate(covenant.inviteExpiresAt)}.
+              The invitation expires on {longDate(covenant.inviteExpiresAt, zone)}.
             </p>
           </div>
 
@@ -112,13 +136,13 @@ export default async function SubjectPage() {
   }
 
   const [pending, justResolved, rhythm, streak, antecedents, summary, silences] = await Promise.all([
-    pendingEvent(covenant.id),
+    pendingEvents(covenant.id),
     justResolvedEvent(covenant.id),
-    disclosureRhythm(covenant.id),
-    disclosureStreakDays(covenant.id),
+    disclosureRhythm(covenant.id, zone),
+    disclosureStreakDays(covenant, zone),
     recentAntecedents(userId),
-    antecedentSummary(userId),
-    openSilences(userId),
+    antecedentSummary(userId, zone),
+    openSilences(covenant.id),
   ]);
 
   // The pattern is named only when there is something to name, and only ever
@@ -131,22 +155,31 @@ export default async function SubjectPage() {
 
   return (
     <Shell active="/subject" showSimulator={simulatorEnabled()}>
+      {zoneSync}
       <div className="rise space-y-12">
-        {/* ── The open window ──────────────────────────────────────── */}
-        {pending && (
-          <section>
-            <PendingEventCard
-              eventId={pending.id}
-              category={pending.category}
-              occurredAt={pending.occurredAt.toISOString()}
-              windowExpiresAt={pending.windowExpiresAt.toISOString()}
-              allyName={allyName}
-            />
+        {/* ── The open windows, the one that closes first on top ────── */}
+        {pending.length > 0 && (
+          <section className="space-y-6">
+            {pending.length > 1 && (
+              <p className="text-sm text-muted">
+                {pending.length} windows are open. Each one is answered on its own.
+              </p>
+            )}
+            {pending.map((event) => (
+              <PendingEventCard
+                key={event.id}
+                eventId={event.id}
+                category={event.category}
+                clock={clockTime(event.occurredAt, zone)}
+                windowExpiresAt={event.windowExpiresAt.toISOString()}
+                allyName={allyName}
+              />
+            ))}
           </section>
         )}
 
         {/* ── What just happened ───────────────────────────────────── */}
-        {!pending && justResolved && justResolved.state !== "PENDING" && (
+        {justResolved && justResolved.state !== "PENDING" && (
           <section>
             <Card tone={RESOLUTION_TONE[justResolved.state]} className="p-8">
               <Eyebrow>{RESOLUTION_EYEBROW[justResolved.state]}</Eyebrow>
@@ -154,8 +187,8 @@ export default async function SubjectPage() {
                 {RESOLUTION_HEADLINE[justResolved.state](allyName)}
               </p>
               <p className="mt-4 text-sm text-muted">
-                {EVENT_CATEGORY_LABELS[justResolved.category]} at {clockTime(justResolved.occurredAt)}.
-                {justResolved.resolvedAt ? ` Settled at ${clockTime(justResolved.resolvedAt)}.` : ""}
+                {EVENT_CATEGORY_LABELS[justResolved.category]} at {clockTime(justResolved.occurredAt, zone)}.
+                {justResolved.resolvedAt ? ` Settled at ${clockTime(justResolved.resolvedAt, zone)}.` : ""}
               </p>
               {justResolved.disclosureNote && (
                 <p className="mt-4 border-l-2 border-border pl-4 text-sm text-ink">
@@ -184,7 +217,7 @@ export default async function SubjectPage() {
             <Notice tone="alert">
               {silences.map((silence) => (
                 <p key={silence.id}>
-                  {silence.device.label} has been quiet since {dayAndTime(silence.startedAt)}.
+                  {silence.device.label} has been quiet since {dayAndTime(silence.startedAt, zone)}.
                   {silence.allyNotifiedAt ? ` ${allyName} has been told.` : ""}
                 </p>
               ))}
@@ -194,9 +227,9 @@ export default async function SubjectPage() {
 
         {/* ── The rhythm ───────────────────────────────────────────── */}
         <section>
-          <div className="flex items-baseline justify-between gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <Eyebrow>Your rhythm — last thirty days</Eyebrow>
-            {!pending && <span className="text-xs text-muted">No open window.</span>}
+            {pending.length === 0 && <span className="text-xs text-muted">No open window.</span>}
           </div>
 
           <div className="mt-4 grid gap-px border border-border bg-border sm:grid-cols-3">
@@ -229,14 +262,13 @@ export default async function SubjectPage() {
           <section>
             <Eyebrow>Circumstances — last 48 hours</Eyebrow>
             <p className="mt-3 max-w-prose text-xs text-muted">
-              Pattern signals from your devices. Not content, not events, and never shown to {allyName}
-              individually.
+              Pattern signals from your devices. Not content, not events, and never shown to {allyName}.
             </p>
             <ul className="mt-4 divide-y divide-border border border-border">
               {antecedents.slice(0, 8).map((antecedent) => (
                 <li key={antecedent.id} className="flex items-baseline justify-between gap-4 px-4 py-3 text-sm">
                   <span className="text-muted">{ANTECEDENT_KIND_LABELS[antecedent.kind]}</span>
-                  <span className="font-mono text-xs text-muted">{clockTime(antecedent.occurredAt)}</span>
+                  <span className="font-mono text-xs text-muted">{clockTime(antecedent.occurredAt, zone)}</span>
                 </li>
               ))}
             </ul>

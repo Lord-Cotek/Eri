@@ -12,6 +12,8 @@
 
 import "server-only";
 
+import { unstable_cache } from "next/cache";
+
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   ANTECEDENT_KIND_LABELS,
@@ -37,15 +39,32 @@ export type EleriiResult = {
   crisis?: boolean;
 };
 
-async function ask(task: EleriiTask, model: string, userContent: string, maxTokens: number): Promise<string | null> {
+/**
+ * Room to think as well as to answer.
+ *
+ * Current models reason before they write, and the reasoning is counted
+ * against `max_tokens`. At the 200 and 400 this used to allow, a model could
+ * spend the lot thinking and return no text — which looked exactly like Ẹlẹ́rìí
+ * being unreachable, and quietly fell back to the plain copy. Length is asked
+ * for in the prompt; this is only a ceiling.
+ */
+const MAX_TOKENS = 4000;
+
+async function ask(task: EleriiTask, model: string, userContent: string): Promise<string | null> {
   if (!isEleriiConfigured()) return null;
   try {
     const message = await anthropic.messages.create({
       model,
-      max_tokens: maxTokens,
+      max_tokens: MAX_TOKENS,
       system: systemPrompt(task),
       messages: [{ role: "user", content: userContent }],
     });
+    // Cut off, or declined. Half a disclosure is not something to hand a man to
+    // send, so anything but a finished answer is treated as no answer.
+    if (message.stop_reason !== "end_turn") {
+      console.error(`[elerii] ${task} stopped early: ${message.stop_reason}`);
+      return null;
+    }
     const text = message.content
       .filter((block): block is Anthropic.TextBlock => block.type === "text")
       .map((block) => block.text)
@@ -66,6 +85,8 @@ async function ask(task: EleriiTask, model: string, userContent: string, maxToke
 export type DraftDisclosureInput = {
   category: EventCategory;
   occurredAt: Date;
+  /** The subject's time zone. The draft states the time he lived it at. */
+  zone: string;
   windowMinutesRemaining: number;
   /** Optional: anything the subject has already typed, in his own words. */
   startingWords?: string;
@@ -80,7 +101,7 @@ export async function draftDisclosure(input: DraftDisclosureInput): Promise<Eler
 
   const prompt = [
     `Category: ${EVENT_CATEGORY_LABELS[input.category]}`,
-    `Detected at: ${clockTime(input.occurredAt)} on ${longDate(input.occurredAt)}`,
+    `Detected at: ${clockTime(input.occurredAt, input.zone)} on ${longDate(input.occurredAt, input.zone)}`,
     `He has ${input.windowMinutesRemaining} minutes of his window left.`,
     input.allyName ? `His ally is called ${input.allyName}.` : null,
     input.startingWords ? `\nHe has started writing:\n"""\n${input.startingWords}\n"""` : null,
@@ -90,7 +111,7 @@ export async function draftDisclosure(input: DraftDisclosureInput): Promise<Eler
     .filter(Boolean)
     .join("\n");
 
-  const text = await ask("draft-disclosure", DRAFTING_MODEL, prompt, 400);
+  const text = await ask("draft-disclosure", DRAFTING_MODEL, prompt);
   if (text) return { text, generated: true };
 
   return { text: fallbackDisclosure(input), generated: false };
@@ -98,7 +119,7 @@ export async function draftDisclosure(input: DraftDisclosureInput): Promise<Eler
 
 /** Plain, factual, and entirely usable as-is. Not a placeholder. */
 function fallbackDisclosure(input: DraftDisclosureInput): string {
-  return `Something was flagged at ${clockTime(input.occurredAt)} — ${EVENT_CATEGORY_LABELS[
+  return `Something was flagged at ${clockTime(input.occurredAt, input.zone)} — ${EVENT_CATEGORY_LABELS[
     input.category
   ].toLowerCase()}. I wanted you to hear it from me rather than from the report.`;
 }
@@ -108,6 +129,7 @@ function fallbackDisclosure(input: DraftDisclosureInput): string {
 /* ------------------------------------------------------------------ */
 
 export type WeekRhythm = {
+  /** The Monday, as a calendar-day label. See lib/time.ts. */
   weekStart: Date;
   totalEvents: number;
   disclosedByHim: number;
@@ -122,7 +144,7 @@ export type WeekRhythm = {
 
 export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> {
   const prompt = [
-    `Week beginning ${longDate(rhythm.weekStart)}.`,
+    `Week beginning ${longDate(rhythm.weekStart, "UTC")}.`,
     `Events: ${rhythm.totalEvents}.`,
     `He came forward himself: ${rhythm.disclosedByHim}.`,
     `Window lapsed without a word: ${rhythm.lapsed}.`,
@@ -138,7 +160,7 @@ export async function weeklyQuestion(rhythm: WeekRhythm): Promise<EleriiResult> 
     .filter(Boolean)
     .join("\n");
 
-  const text = await ask("weekly-question", ROUTINE_MODEL, prompt, 200);
+  const text = await ask("weekly-question", ROUTINE_MODEL, prompt);
   if (text) return { text, generated: true };
 
   return { text: fallbackQuestion(rhythm), generated: false };
@@ -187,10 +209,37 @@ export async function namePattern(summary: AntecedentSummary): Promise<EleriiRes
     .filter(Boolean)
     .join("\n");
 
-  const text = await ask("name-pattern", ROUTINE_MODEL, prompt, 200);
+  const text = await cachedPattern(prompt);
   if (text) return { text, generated: true };
 
   return { text: fallbackPattern(summary), generated: false };
+}
+
+/**
+ * The same signals get the same sentence for six hours.
+ *
+ * His page names the pattern every time it is opened, and it used to ask the
+ * model every time too: a paid request and a wait of seconds to be told what he
+ * was told a minute ago. The key is the prompt — counts and hours, nothing that
+ * says whose they are. A failure throws, because a cached failure would last.
+ */
+const generatePattern = unstable_cache(
+  async (prompt: string): Promise<string> => {
+    const text = await ask("name-pattern", ROUTINE_MODEL, prompt);
+    if (!text) throw new Error("no pattern generated");
+    return text;
+  },
+  ["elerii-name-pattern"],
+  { revalidate: 6 * 3600 },
+);
+
+async function cachedPattern(prompt: string): Promise<string | null> {
+  if (!isEleriiConfigured()) return null;
+  try {
+    return await generatePattern(prompt);
+  } catch {
+    return null; // `ask` has already logged why.
+  }
 }
 
 function fallbackPattern(summary: AntecedentSummary): string {
@@ -198,7 +247,8 @@ function fallbackPattern(summary: AntecedentSummary): string {
   if (!dominant) return "";
   const [kind, count] = dominant;
   const label = ANTECEDENT_KIND_LABELS[kind as AntecedentKind].toLowerCase();
-  return `${count} of the last ${summary.days} days show ${label}. That is a circumstance, and circumstances can be changed.`;
+  const times = count === 1 ? "once" : `${count} times`;
+  return `Your devices noted this ${times} in the last ${summary.days} days: ${label}. That is a circumstance, and circumstances can be changed.`;
 }
 
 /**
