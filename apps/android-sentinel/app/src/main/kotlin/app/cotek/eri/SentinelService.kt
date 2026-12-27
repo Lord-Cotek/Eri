@@ -224,6 +224,12 @@ class SentinelService : Service() {
         (getSystemService(POWER_SERVICE) as PowerManager).isInteractive &&
             !(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
 
+    /** What still waits for an answer says less while the phone is locked. Only what is still showing is touched. */
+    private fun windows(discreet: Boolean) {
+        val showing = Notices.windowsShowing(this)
+        store.windows().map { it.getString("key") }.filter { it in showing }.forEach { Notices.window(this, it, alert = false, discreet = discreet) }
+    }
+
     private fun charging(): Boolean = (getSystemService(BATTERY_SERVICE) as BatteryManager).isCharging
 
     private val events = object : BroadcastReceiver() {
@@ -234,9 +240,11 @@ class SentinelService : Service() {
                 if (action == Intent.ACTION_SCREEN_OFF) {
                     store.lastLocked = now
                     signals.locked()
+                    windows(discreet = true)
                     return@post
                 }
                 if (action == Intent.ACTION_USER_PRESENT) {
+                    windows(discreet = false)
                     val locked = store.lastLocked
                     if (locked != 0L) say(signals.unlocked(now, now - locked), now)
                     if (watcher == null && store.ready) {

@@ -79,6 +79,26 @@ raise misses, by how much nobody has measured.
 **Not covered:** paintings and sculpture, drawings and games beyond a handful, and any
 picture of how it does over weeks of one man's real use.
 
+## How it was tested
+
+On emulated phones running Android 14 and Android 16, against a local copy of the web
+app, never the live one. The path from a flag to the ally was run with a test colour in
+place of anything explicit.
+
+- Pairing with a right, a wrong and a short code; every permission; every button and link
+- A flag, then telling him, and marking a false positive, through to what the ally sees
+- No connection: he is asked at once, and it is sent by itself when the phone is back
+- A restart: it checks in without being opened, and asks to look again
+- A lock on Android 16: capture ends, the app asks on unlock, and one tap allows it
+- Saying no: the site knows after three minutes of use, and the ally after six hours
+- A screen that hides itself, large text, the phone on its side, a clock wrong by hours
+- The covenant ended, the phone retired, a key the server does not know
+- A late hour, a long idle and rapid switching. The charger signal in `tests/` only
+
+**Only a real phone can show** battery use, how long one look takes, whether a maker's
+own battery saver stops it overnight, and how often it is wrong over weeks of real use.
+An emulated processor took a minute or more for one look, so its speed says nothing.
+
 ## Building
 
 ```bash

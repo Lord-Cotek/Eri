@@ -70,8 +70,14 @@ object Notices {
 
     fun clearAsk(context: Context) = manager(context).cancel(ASK)
 
-    /** The first word goes to him. Nobody else has been told when this appears. */
-    fun window(context: Context, key: String, alert: Boolean) {
+    /**
+     * The first word goes to him. Nobody else has been told when this appears.
+     *
+     * `discreet` while the phone is locked, when somebody else may be the one to
+     * read it. Newer Androids also show those words, and not the others, while an
+     * app can see the screen, so they have to lead him to the question as well.
+     */
+    fun window(context: Context, key: String, alert: Boolean, discreet: Boolean = false) {
         val window = Store(context).windows().firstOrNull { it.getString("key") == key } ?: return
         val at = Times.clock(context, window.getLong("at"))
         val expires = window.getLong("expires")
@@ -80,19 +86,34 @@ object Notices {
         } else {
             "Nothing has been sent to him. You have until ${Times.clock(context, expires)}."
         }
+        // It stays until he answers or his window has run out. Looking at it is not an answer.
+        val left = if (expires == 0L) 0L else expires - System.currentTimeMillis()
+        if (left < 0) return
+        val answer = activity(context, 10, Intent(context, PromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val plain = builder(context, CHANNEL_WINDOW)
+            .setContentTitle("Something is waiting for you.")
+            .setContentText("Tap to see it. Nobody else has been told.")
+            .setOnlyAlertOnce(!alert).setContentIntent(answer).apply { if (left > 0) setTimeoutAfter(left) }.build()
+        if (discreet) {
+            manager(context).notify(key, WINDOW, plain)
+            return
+        }
         val note = builder(context, CHANNEL_WINDOW)
             .setContentTitle("Do you want to tell him yourself?")
             .setContentText("Something was flagged at $at.")
             .setStyle(Notification.BigTextStyle().bigText("Something was flagged at $at. $rest"))
-            // Not on the lock screen, where somebody else may be the one to read it.
-            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(plain)
             .setOnlyAlertOnce(!alert)
-            .setAutoCancel(true)
-            .setContentIntent(activity(context, 10, Intent(context, PromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+            .apply { if (left > 0) setTimeoutAfter(left) }
+            .setContentIntent(answer)
             .addAction(Notification.Action.Builder(null, "Tell him yourself", activity(context, 11, Links.window(window, contest = false))).build())
             .addAction(Notification.Action.Builder(null, "A false positive", activity(context, 12, Links.window(window, contest = true))).build())
         manager(context).notify(key, WINDOW, note.build())
     }
+
+    fun windowsShowing(context: Context): Set<String> =
+        manager(context).activeNotifications.filter { it.id == WINDOW }.mapNotNull { it.tag }.toSet()
 
     fun clearWindow(context: Context, key: String) = manager(context).cancel(key, WINDOW)
 
