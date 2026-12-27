@@ -133,6 +133,10 @@ killed when the response returns, producing the same silence.
 
 Read this before designing anything, because half of what seems obvious is not permitted.
 
+> **Superseded in part, 27 December 2026.** Tier A below rests on
+> `NEFilterDataProvider`, which Apple allows only on supervised, managed or
+> children's iPhones. See [`STATUS.md`](STATUS.md) before building any of § 3.2.
+
 ### iOS cannot screenshot other apps. At all.
 
 There is no API. Screen Time's `FamilyControls` hands you **opaque `ApplicationToken`s** — you

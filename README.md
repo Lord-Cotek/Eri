@@ -63,7 +63,7 @@ The simulator is a first-class client of a public API, not a test fixture.
 
 ```
 eri/
-  apps/web/                 the platform — Next.js 14, all of it
+  apps/web/                 the platform — Next.js 15, all of it
   apps/ios-sentinel/        stub
   apps/android-sentinel/    stub
   packages/protocol/        event schema, categories, state machine, signing
@@ -72,7 +72,7 @@ eri/
   scripts/                  acceptance run, privacy check
 ```
 
-**Stack.** COTEK canonical: Next.js 14 App Router · TypeScript strict · Tailwind
+**Stack.** COTEK canonical: Next.js 15 App Router · TypeScript strict · Tailwind
 · Neon Postgres + Prisma · NextAuth · Recharts · Anthropic SDK · Vercel.
 
 ---
@@ -82,13 +82,13 @@ eri/
 ```bash
 npm install                          # builds the packages, generates Prisma
 cp apps/web/.env.example apps/web/.env
-# DATABASE_URL, NEXTAUTH_SECRET, and the two CRISIS_LINE_* values at minimum
+# DATABASE_URL, NEXTAUTH_SECRET, and the three required CRISIS_* values at minimum
 npm run migrate:deploy --workspace @eri/web
 npm run dev
 ```
 
-**`CRISIS_LINE_NAME` and `CRISIS_LINE_CONTACT` are required in every
-environment and have no default.** The app refuses to start without them — in
+**`CRISIS_LINE_NAME`, `CRISIS_LINE_CONTACT` and `CRISIS_EMERGENCY_CONTACT` are
+required in every environment and have no default.** The app refuses to start without them — in
 development, at build, and at runtime. A deployment that cannot name a real
 person to call should not tell a man in crisis to call nobody.
 
@@ -140,7 +140,9 @@ generates weekly digests, and prunes spent nonces. Authorised by
 | `/subject` | the subject | the open window with a live countdown, the pre-emptive nudge, his rhythm |
 | `/ally` | the ally | one question to ask this week, then a sober timeline of resolved events |
 | `/devices` | the subject | registration, heartbeat status, silence warnings |
-| `/settings` | both | grace window, ending the covenant |
+| `/settings` | both | name, grace window, ending the covenant |
+| `/terms` | anyone | the covenant terms, before signing in |
+| `/delete-account` | anyone | what deletion removes, and doing it where nobody else is involved |
 | `/privacy` | anyone | the privacy policy — public and indexable, as both stores require |
 | `/simulator` | dev only | the simulated sentinel, without a terminal |
 
@@ -191,6 +193,8 @@ and the environment-variable table: [`docs/DEPLOY.md`](docs/DEPLOY.md).
   what was decided instead
 - [`docs/DEPLOY.md`](docs/DEPLOY.md) — Vercel setup, migrations on deploy, and
   every environment variable
+- [`docs/STATUS.md`](docs/STATUS.md) — what is built, what is not, and what is
+  next
 - [`docs/BRAND.md`](docs/BRAND.md) — the mark, the palette, the type, the voice
 
 ## Out of scope for phase 1

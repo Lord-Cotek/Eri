@@ -83,8 +83,8 @@ Set these in **Project → Settings → Environment Variables**, for **Productio
 and **Preview**. See the table in the deployment notes below for which are
 required where.
 
-The app refuses to start without `CRISIS_LINE_NAME` and `CRISIS_LINE_CONTACT` —
-in every environment, including at build. That is deliberate: a deployment that
+The app refuses to start without `CRISIS_LINE_NAME`, `CRISIS_LINE_CONTACT` and
+`CRISIS_EMERGENCY_CONTACT` — in every environment, including at build. That is deliberate: a deployment that
 cannot name a real person to call should not serve a page telling a man in
 crisis to call nobody.
 
@@ -191,10 +191,11 @@ Set in **Project → Settings → Environment Variables**. Tick **Production** a
 | `RESEND_API_KEY` | `re_…` | **or** `EMAIL_SERVER` — one transport is required |
 | `EMAIL_FROM` | `no-reply@cotek.app` | domain must be verified with the provider |
 | `CRON_SECRET` | `openssl rand -hex 32` | without it the sweep is closed and **windows never lapse** |
-| `CRISIS_LINE_NAME` | e.g. `Samaritans` | **no default. Required at build too.** Set for the region you serve |
-| `CRISIS_LINE_CONTACT` | e.g. `116 123 (UK, 24 hours, free)` | a number a man can actually dial tonight |
+| `CRISIS_LINE_NAME` | e.g. `Mental Support Line` | **no default. Required at build too.** Set for the region you serve |
+| `CRISIS_LINE_CONTACT` | e.g. `800 HOPE (800 4673), Arabic and English` | the counselling line |
+| `CRISIS_EMERGENCY_CONTACT` | e.g. `999 (police) or 998 (ambulance)` | a number that answers at any hour. **Required at build too** |
 
-The two `CRISIS_LINE_*` values are checked at build as well as at runtime, so a
+The three `CRISIS_*` values above are checked at build as well as at runtime, so a
 deployment missing them fails the build rather than shipping.
 
 ### Optional
@@ -204,6 +205,8 @@ deployment missing them fails the build rather than shipping.
 | `ANTHROPIC_API_KEY` | — | Ẹlẹ́rìí falls back to plain non-generated copy. The covenant still works |
 | `ANTHROPIC_MODEL_DRAFTING` | `claude-sonnet-5` | — |
 | `ANTHROPIC_MODEL_ROUTINE` | `claude-haiku-4-5-20251001` | — |
+| `CRISIS_LINE_HOURS` | — | the counselling line is shown without its hours |
+| `ERI_DEFAULT_TIME_ZONE` | `Asia/Dubai` | used only until a man's own browser has reported his zone |
 
 ### Not to be set
 
@@ -278,8 +281,10 @@ NEXT_PUBLIC_SITE_URL=https://eri.cotek.app
 RESEND_API_KEY=
 EMAIL_FROM=no-reply@cotek.app
 CRON_SECRET=
-CRISIS_LINE_NAME=Samaritans
-CRISIS_LINE_CONTACT=116 123 (UK, 24 hours, free)
+CRISIS_LINE_NAME=Mental Support Line
+CRISIS_LINE_CONTACT=800 HOPE (800 4673), Arabic and English
+CRISIS_LINE_HOURS=8am to 8pm
+CRISIS_EMERGENCY_CONTACT=999 (police) or 998 (ambulance)
 ANTHROPIC_API_KEY=
 ```
 

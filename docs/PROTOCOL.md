@@ -257,11 +257,11 @@ the ally individually.
 | `MALFORMED` | 400 | not JSON, or failed schema validation |
 | `BAD_PAIRING_CODE` | 400 | unknown, expired or already used |
 | `BAD_SIGNATURE` | 401 | signature did not verify, **or the device id is unknown** |
-| `CLOCK_SKEW` | 401 | `sentAt` outside ±5 minutes |
+| `CLOCK_SKEW` | 401 | `sentAt` outside ±5 minutes, or `occurredAt` more than 5 minutes ahead |
 | `DEVICE_RETIRED` | 403 | this device was retired |
 | `COVENANT_INACTIVE` | 403 | the covenant is not active |
 | `REPLAY` | 409 | that nonce has been seen |
-| `RATE_LIMITED` | 429 | reserved; not yet issued |
+| `RATE_LIMITED` | 429 | too many requests; `retry-after` says how many seconds to wait |
 | `SERVER_ERROR` | 500 | |
 
 Two deliberate ambiguities, both to stop enumeration:
@@ -279,11 +279,29 @@ Two deliberate ambiguities, both to stop enumeration:
 | `MALFORMED` | a bug in your client — do not retry |
 | `COVENANT_INACTIVE`, `DEVICE_RETIRED` | stop; disable the sentinel |
 | `BAD_SIGNATURE` | stop; re-pair the device |
+| `RATE_LIMITED` | wait `retry-after` seconds, keep the event queued, preserve `occurredAt` |
 | 5xx / network | exponential backoff, queue the event, preserve `occurredAt` |
 
 Events must be **queued and retried**, never dropped. A dropped event is a
 silent failure of the covenant, which is the one thing this system is built not
 to have.
+
+---
+
+### Rate limits
+
+| What | Limit |
+|---|---|
+| Anything, from one network address | 300 a minute |
+| `/register`, from one network address | 10 in 10 minutes |
+| `/event`, one device | 60 an hour |
+| `/heartbeat`, one device | 120 an hour |
+| `/antecedent`, one device | 120 an hour |
+
+Device limits are counted only after the signature verifies, so nobody can use
+up a device's allowance without its key. The refused nonce is not spent: the
+same envelope may be sent again while its `sentAt` is still fresh. Bodies over
+8 KB are `MALFORMED`.
 
 ---
 
@@ -309,10 +327,10 @@ Reference: `packages/protocol/src/state-machine.ts`.
 
 ## 8. Silence
 
-| Since last heartbeat | Severity | Who is told |
-|---|---|---|
-| 60 minutes | `WARNING` | nobody — the subject's `/devices` page only |
-| 6 hours | `ALERT` | the ally |
+| Since last heartbeat | iPhone | Severity | Who is told |
+|---|---|---|---|
+| 60 minutes | 4 hours | `WARNING` | nobody — the subject's own pages only |
+| 6 hours | 18 hours | `ALERT` | the ally |
 
 Opened by the sweep job, which runs every 10 minutes. A device that comes back
 closes its own silence; the record of the gap stays, because it happened and the

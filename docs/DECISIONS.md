@@ -499,6 +499,149 @@ The covenant terms render through the same component and were re-checked.
 
 ---
 
+## Finishing the web app — December 2026
+
+### 29. Times are his, not the server's
+
+The server runs in UTC and every time was formatted there, so something flagged
+at 01:14 in Dubai was reported to both men as 21:14 the evening before. The
+hours Ẹlẹ́rìí is given were wrong by the same four hours, which matters when the
+question he writes is about late nights.
+
+`User.timeZone` now holds the zone his browser reports, `lib/time.ts` takes a
+zone on every call with no default to forget, and the ally's page and emails use
+the **subject's** zone. Until his browser has reported one, the default is
+`ERI_DEFAULT_TIME_ZONE`, or Asia/Dubai.
+
+A week also turns over at midnight where he is. `Digest.weekStart` is still
+stored as midnight UTC of the Monday, now read as a label for that date rather
+than an instant, so digests already written keep their keys.
+
+### 30. A new covenant does not claim a past
+
+A man who signed this morning was shown "180 days of honest disclosure", and his
+ally was sent a digest for the week before the covenant existed. The count now
+starts on the day it became active, and no digest is written for a week it did
+not exist in. Hours of silence are counted within the covenant and within the
+week, where they used to include other covenants and whole gaps that ran past
+the end of it.
+
+### 31. Every open window is shown
+
+Only the newest was. A second event hid the first, whose window then ran out
+unseen and was reported as undisclosed.
+
+### 32. Retiring a device is told to the ally
+
+A retired device is not expected to report, so it raises no silence. That made
+retiring the last one a way to go dark with nobody told. The ally is now told at
+once, the button says so before it is pressed, and his page says plainly when no
+device is registered.
+
+### 33. The crisis tripwire warns, and then lets him speak
+
+It used to stop the disclosure outright. The window then lapsed behind the
+warning, so a man who told his friend he could not go on was reported to that
+friend as having said nothing. He is still shown who to call before anything
+else happens. He can then send his ally exactly what he wrote.
+
+The same change fixed a worse fault: when the tripwire fired on a request for a
+draft, the fixed crisis message was written **into his note**, where the next
+button would have sent it to his ally as his own words.
+
+### 34. Nothing reaches the ally after the covenant ends
+
+An event whose window was still open when the covenant ended used to be reported
+when it ran out, after both men had been told in writing that no further events
+would be. It is now closed without a report. Ending the covenant is itself
+reported at once, so this is not a quiet way out.
+
+### 35. An unanswered invitation can be withdrawn
+
+A mistyped address was a dead end: the covenant stayed PENDING, and a man with
+one open cannot start another.
+
+### 36. An ally may stand with more than one man
+
+The schema always allowed it and the pages read only the newest covenant, so
+signing a second hid the first. The ally's page lists them.
+
+### 37. Rate limits
+
+Counted in Postgres, because serverless instances share no memory. The key is an
+HMAC, so the table holds no address, email or id. It fails open: a limiter that
+dropped a man's event because it could not count would be worse than none.
+Limits are in `lib/rate-limit.ts` and, for sentinels, in `docs/PROTOCOL.md` § 6.
+
+Sign-in links, invitations, drafts and pairing codes are limited as well as the
+sentinel endpoints. Without that, anybody could fill a stranger's inbox with
+sign-in links from an app he may not want named there.
+
+### 38. Email is sent after the transaction, not inside it
+
+An email inside a transaction holds it open while a mail server answers. Past
+five seconds the database rolls back, and a man has been emailed that a covenant
+ended which has not. Records are written in the transaction with the change they
+report; emails go once it has committed.
+
+### 39. Next.js 15, React 19
+
+Next.js 14 has published vulnerabilities with no fix on that line, including one
+that lets anybody exhaust a server that uses server actions, which this one
+does. 15.5 is the oldest line still patched. zod and nodemailer moved for the
+same reason. `next-auth` still asks for nodemailer 7; it is overridden, which is
+safe because `sendVerificationRequest` is replaced and its own mail code never
+runs.
+
+### 40. Room for the model to think
+
+`max_tokens` was 200 and 400. Current models reason before they write and the
+reasoning counts, so a call could spend it all and return no text, which looked
+like Ẹlẹ́rìí being unreachable. The ceiling is 4000, and an answer that was cut
+off is discarded rather than handed to a man to send.
+
+### 41. Deleting an account
+
+Self-serve at `/delete-account`, **only where nobody else is involved**: a man
+who was never in a covenant both men signed can delete everything himself. For
+anyone else the page says what will be deleted and who to write to.
+
+What should happen to a shared record is Temi's decision:
+
+1. **End it, tell him, delete everything (recommended).** Any open covenant ends
+   and the other man is told at once, as it already works. Then the man's
+   account, devices, events and notes go, along with the copies of them in the
+   other man's notifications. The other man keeps his account and sees that the
+   covenant ended. This is what the privacy policy already promises, and it is
+   the plainest fit with both stores' rules.
+2. **Keep an unnamed record for the ally.** Name, email and notes go; the times
+   and outcomes stay. The history survives, but it is still his data and there
+   is only one man it could be about.
+3. **Wait seven days.** As the first, but the other man is told on the day it is
+   asked for and it can be undone for a week. Kinder to a bad night, slower for
+   a man who means it.
+
+When the one leaving is the ally, the record is the subject's and stays with
+him; only the ally's name, email and account go.
+
+---
+
+### 42. What the click-through on 27 December found
+
+Every page, button and form was tried in a browser as both men, at 390 and 1440
+pixels wide. What it changed, and the rule behind each:
+
+- **The crisis check reads curly apostrophes.** Phones type `’`, and every
+  pattern with an apostrophe in it missed. The text is normalised first.
+- **A form keeps what he typed.** React empties a form when its action finishes,
+  even when it came back with a complaint. `lib/forms.ts` submits without that.
+- **A covenant that ended says so**, and who ended it, instead of "not yet".
+- **The Devices page says the phone apps are not out.** It used to show a
+  terminal command to everybody. Take the sentence out when the first app ships.
+- **Not found and failure have pages of their own.**
+- **The tone marks in the app's name sit over the letter.** Plex Mono cannot
+  place them, so four characters come from JetBrains Mono (OFL, in `app/fonts`).
+
 ## Things left open on purpose
 
 - **`content/covenant-terms.md` is marked `<!-- REVIEW: legal -->`.** It is a
@@ -507,15 +650,10 @@ The covenant terms render through the same component and were re-checked.
   `TERMS_VERSION` in `lib/covenant.ts` when the wording changes; the version
   each man signed is recorded and a later revision is never applied
   retroactively.
-- **Crisis resources are env-configured** (`CRISIS_LINE_NAME`,
-  `CRISIS_LINE_CONTACT`) and default to UK Samaritans. Set them for the region
-  the product is offered in.
+- **Crisis resources are env-configured** and have no default. Set them for the
+  region the product is offered in.
 - **One ally per covenant**, and one open covenant per subject. Multi-ally was
   out of scope; the schema does not preclude it later.
-- **No rate limiting yet.** `RATE_LIMITED` exists in the protocol error set and
-  is never issued. The signature requirement means an attacker cannot forge
-  events, but a device with a stolen key could flood. Worth adding before any
-  real deployment.
 - **Digests are generated for the *previous* week**, not the current one. A
   digest for a week still in progress is a partial account and an ally would
   read it as the whole one.
@@ -536,7 +674,7 @@ npm run start --workspace @eri/web        # in one shell
 npm run acceptance                        # in another
 ```
 
-Last run: **54 passed, 0 failed**, against a database built by
+Last run: **58 passed, 0 failed** on 27 December 2026, against a database built by
 `prisma migrate deploy` from empty.
 
 | # | Criterion | Result |

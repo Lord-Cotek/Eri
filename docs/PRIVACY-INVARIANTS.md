@@ -72,7 +72,7 @@ told you".
 - `allyTimeline()` in `apps/web/lib/queries.ts` filters to resolved states in
   the SQL query, so a pending event is never loaded into a page the ally can
   see — not into props, not into HTML, not into the React payload.
-- `notifyAllyOfResolution()` in `apps/web/lib/notify.ts` **throws** on a
+- `recordResolutionForAlly()` in `apps/web/lib/notify.ts` **throws** on a
   `PENDING` event rather than returning quietly, so a caller that gets the
   ordering wrong fails loudly in development.
 - `isVisibleToAlly()` in `packages/protocol/src/state-machine.ts` states it once

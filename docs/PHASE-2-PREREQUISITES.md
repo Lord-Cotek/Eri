@@ -8,6 +8,11 @@ ships without them.
 
 Ordered by lead time. Items 1 and 2 are the long poles.
 
+> **Read [`STATUS.md`](STATUS.md) first.** The store rules were checked again on
+> 27 December 2026 and two things below no longer hold: the content-filter
+> entitlement is not available for an adult's own iPhone, and Play's monitoring
+> policy is stricter than this says.
+
 ---
 
 ## 1. Apple — entitlements (weeks, start today)
@@ -47,14 +52,14 @@ changing one later means reapplying.
 - A **live privacy policy URL**. Built: `https://eri.cotek.app/privacy`, public,
   no account needed, in the sitemap. Two things in it need your confirmation
   before submission — see item 5.
-- **A data deletion URL.** Play requires apps with accounts to offer account
-  deletion, and the console field wants a *URL*, not an email address. The
-  policy currently says "write to support@cotek.live", which is honest but may
-  not satisfy the field. Ask me to build a self-serve deletion route and I
-  will — it needs a decision first about what happens to a covenant the other
-  man is still in.
-- Data safety form: declare that no personal or sensitive user data leaves the
-  device. That is true and unusually easy to answer here.
+- **A data deletion URL.** Built: `https://eri.cotek.app/delete-account`. A man
+  nobody else is involved with can delete everything there. For a shared
+  covenant it still says to write in, until the choice in `DECISIONS.md` § 41 is
+  made.
+- Data safety form: declare what the service collects, which is an email
+  address, an optional name, events and the notes written about them. Nothing
+  from the screen leaves the device, and that belongs in the listing, but it is
+  not the same as collecting nothing.
 
 Google's line is that this is permitted only as **disclosed, consented
 monitoring**. The persistent notification and the in-app disclosure are policy
