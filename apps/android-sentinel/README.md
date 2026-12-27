@@ -112,11 +112,17 @@ two hits within 30 seconds, instead of 12, of the same picture or the next one d
 **False alarms, measured here** on ordinary pictures from COCO, ImageNet samples, an
 anatomy textbook and a clothing set, with the models and the arithmetic the app uses:
 
-| What was on the screen | 0.1.0 | 0.2.0 | Of | Rate now |
-|---|---|---|---|---|
-| A feed with up to four pictures on screen | 1 | 7 | 3,489 | 0.2% |
-| A photo of people opened in a viewer | 1 | 2 | 2,693 | 0.07% |
-| A photo of people zoomed to fill the whole screen | 14 | 14 | 2,693 | 0.5% |
+| What was on the screen | 0.1.0 | 0.2.0 | 0.3.0 | Of | Rate now |
+|---|---|---|---|---|---|
+| A feed with up to four pictures on screen | 1 | 7 | 8 | 3,500 | 0.2% |
+| A photo of people opened in a viewer | 1 | 2 | 3 | 2,693 | 0.1% |
+| A photo of people zoomed to fill the whole screen | 14 | 14 | 15 | 2,693 | 0.6% |
+| Photos of people in a chat | | | 0 | 898 | 0% |
+| Photos of people in a gallery grid | | | 1 | 337 | 0.3% |
+| A video of people across an upright phone | | | 0 | 2,693 | 0% |
+| A video of people with the phone on its side | | | 3 | 2,693 | 0.1% |
+
+(0.1.0 and 0.2.0 were counted on 3,489 of the feeds.)
 
 Seeing more has a price: about one ordinary picture in 1,400 now scores high enough, so a
 man who scrolls past hundreds a day should expect a false alarm now and then. Both looks
