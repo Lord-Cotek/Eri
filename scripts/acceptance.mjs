@@ -238,7 +238,7 @@ async function main() {
   // decides, through the same state machine, whether it may lapse.
   await prisma.event.update({
     where: { id: lapsing.id },
-    data: { windowExpiresAt: new Date(Date.now() - 1000) },
+    data: { windowExpiresAt: new Date(Date.now() - 11_000) },
   });
 
   const lapseSweep = await sweep();
@@ -251,6 +251,55 @@ async function main() {
   await allyPage.goto("/ally");
   const allyAfterLapse = await allyPage.content();
   check("ally is told it was not disclosed", allyAfterLapse.includes("An event was not disclosed."));
+
+  /* ── 4b. On time, and once ──────────────────────────────────────── */
+  heading("4b · The ally is told when the time is up, once, and a last-second answer still counts");
+
+  const endingIn = async (ms) => {
+    sim(["fire", "--category", "SUGGESTIVE", "--at", "02:40"]);
+    const open = await prisma.event.findFirst({
+      where: { covenantId: covenant.id, state: "PENDING" },
+      orderBy: { receivedAt: "desc" },
+    });
+    return prisma.event.update({ where: { id: open.id }, data: { windowExpiresAt: new Date(Date.now() + ms) } });
+  };
+  const toldAlly = (id) => prisma.notification.count({ where: { userId: ally.user.id, eventId: id } });
+
+  const timed = await endingIn(6_000);
+  // Two sweeps while it is open, and none after it ends.
+  const early = await Promise.all([sweep(), sweep()]);
+  check("a sweep does not close a window early", early.every((one) => one.lapsed === 0));
+  await subjectPage.goto("/subject");
+  await subjectPage.fill('textarea[name="note"]', "Words he never sent.");
+  await subjectPage.waitForSelector("text=The time ran out.", { timeout: 15_000 });
+  const upText = await subjectPage.innerText("main");
+  check("his page says his words were not sent", upText.includes("What you wrote was not sent."));
+  check("there is no button left to press", (await subjectPage.locator('button:has-text("Tell him yourself")').count()) === 0);
+  await subjectPage.waitForSelector("text=has been told that an event was not disclosed", { timeout: 25_000 });
+  const closed = await prisma.event.findUnique({ where: { id: timed.id } });
+  const late = (closed.resolvedAt - closed.windowExpiresAt) / 1000;
+  check("the window lapsed on its own, seconds after it ended", closed.state === "LAPSED" && late >= 10 && late < 13, `${late}s`);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  check("two sweeps waiting for it told the ally once", (await toldAlly(timed.id)) === 1);
+  check("the words he did not send went nowhere", closed.disclosureNote === null);
+
+  // Pressed with the window about to end, and slow to arrive.
+  const close = await endingIn(5_000);
+  await sweep();
+  await subjectPage.goto("/subject");
+  await subjectPage.fill('textarea[name="note"]', "In the last second.");
+  await subjectPage.route("**/subject", async (route) => {
+    if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 2500));
+    await route.continue();
+  });
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, close.windowExpiresAt - Date.now() - 900)));
+  await subjectPage.click('button:has-text("Tell him yourself")');
+  await subjectPage.waitForSelector("text=has been told that you came forward yourself", { timeout: 15_000 });
+  await subjectPage.unroute("**/subject");
+  await new Promise((resolve) => setTimeout(resolve, 11_000));
+  const lastSecond = await prisma.event.findUnique({ where: { id: close.id } });
+  check("an answer sent in the last second wins", lastSecond.state === "DISCLOSED" && lastSecond.disclosureNote === "In the last second.");
+  check("and the ally hears that, and only that", (await toldAlly(close.id)) === 1);
 
   /* ── 5. go-dark raises a silence ALERT ──────────────────────────── */
   heading("5 · eri-sim go-dark raises a silence ALERT to the ally");
@@ -412,7 +461,7 @@ async function main() {
   // Close it. The same sweep lapses the window first, then writes the digest.
   await prisma.event.update({
     where: { id: straggler.id },
-    data: { windowExpiresAt: new Date(Date.now() - 1000) },
+    data: { windowExpiresAt: new Date(Date.now() - 11_000) },
   });
 
   const releasedSweep = await sweep();
@@ -421,7 +470,7 @@ async function main() {
   const settledDigest = await prisma.digest.findFirst({ where: { covenantId: covenant.id } });
   check(
     "the digest counts the now-resolved event",
-    /4 events/.test(settledDigest?.summaryText ?? ""),
+    /6 events/.test(settledDigest?.summaryText ?? ""),
     settledDigest?.summaryText,
   );
 

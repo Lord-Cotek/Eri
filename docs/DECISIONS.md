@@ -687,6 +687,41 @@ Google's download site could not be reached from the machine it was built on. Pl
 wants a bundle, which needs Android Studio or its command-line tools. The sources
 are ordinary Kotlin and open there.
 
+## Reports on time — December 2026
+
+### 49. The sweep stays for a window that is about to end
+
+The sweep comes every ten minutes, so an ally was told up to ten minutes late.
+On the first real evening a window ended at 22:05:31 and his email went at
+22:10:43. To both men it looked broken.
+
+After its jobs, each sweep now looks for a window that ends before the next one,
+sleeps until then, and lapses it (`lapseOnTime`). No window is shorter than ten
+minutes, so a sweep always runs while each one is open. It works for a window of
+any length, and there is nothing to chain or to keep alive.
+
+- **The database is left alone while it waits.** Neon goes to sleep as usual.
+  Sweeping every minute would have kept it awake all day. The connection may be
+  gone when the wait ends, so the first question is asked again if it fails.
+- **What it costs** is the memory of one waiting function, for at most eleven
+  minutes: about a third of a cent for a window at the December 2026 prices, and
+  nothing when no window is open. No new service was added. Vercel Queues would
+  fit too, but it was in beta.
+- **If the wait is cut short**, the next sweep lapses the window, as before.
+- **One report.** Every path claims the event with the same guarded update, so
+  two sweeps waiting for one window report it once.
+- **His answer outranks the clock.** Reporting on the second would beat words he
+  sent in the last one. An answer counts if it reaches the server within five
+  seconds of the end, and the window lapses ten seconds after it
+  (`ANSWER_ARRIVAL_MS`, `LAPSE_AFTER_MS`).
+
+At 00:00 his page used to keep his words in the box over a dead button, and still
+said that nothing had been sent. The form now goes. The page says that the time
+ran out, that his ally is being told, then that he has been, and that what he
+wrote was not sent. The countdown follows the server's clock, not his phone's.
+
+---
+
 ## Things left open on purpose
 
 - **`content/covenant-terms.md` is marked `<!-- REVIEW: legal -->`.** It is a
@@ -719,7 +754,7 @@ npm run start --workspace @eri/web        # in one shell
 npm run acceptance                        # in another
 ```
 
-Last run: **58 passed, 0 failed** on 27 December 2026, against a database built by
+Last run: **84 passed, 0 failed** on 27 December 2026, against a database built by
 `prisma migrate deploy` from empty.
 
 | # | Criterion | Result |
@@ -728,6 +763,7 @@ Last run: **58 passed, 0 failed** on 27 December 2026, against a database built 
 | 2 | `eri-sim fire` → PENDING, subject notified, **ally's dashboard shows nothing at all** | pass |
 | 3 | Disclosing inside the window shows the ally "he told me himself" with his note | pass |
 | 4 | A lapsed window is reported automatically, with no content | pass |
+| 4b | It is reported when the time is up, once, and a last-second answer still wins | pass |
 | 5 | `eri-sim go-dark --for 8h` raises a silence ALERT to the ally | pass |
 | 6 | Revoking notifies the ally immediately | pass |
 | 7 | A weekly digest generates with an Ẹlẹ́rìí question | pass (see below) |
@@ -744,8 +780,8 @@ or the occurrence time, and no text he can read matches
 question came from Ẹlẹ́rìí's plain fallback path rather than from the model. The
 fallback is real product behaviour and it responded correctly to the week's
 rhythm — a lapsed window produced *"There was a window you let pass — what was
-happening in the half hour before it?"* — but the generated path has not been
-exercised against the live API. Set the key and re-run to close that gap.
+happening in the half hour before it?"*. The generated path runs in production,
+where the weekly question has come from the model since August 2026.
 
 Beyond the criteria, the run also asserts that a forged signature is rejected
 with `BAD_SIGNATURE`, a stale timestamp with `CLOCK_SKEW`, that no digest is

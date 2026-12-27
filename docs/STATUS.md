@@ -12,15 +12,15 @@ Checked against the code on 27 December 2026. This is the short account;
   a plain version that works without the AI service.
 - Devices: pairing, checking in, going quiet, retiring.
 - The ally's page: one question, the timeline, quiet devices.
-- The sweep that closes windows, reports silence and writes weekly digests.
+- The sweep that closes windows, reports silence and writes weekly digests. It
+  stays for a window about to end, so the ally hears within seconds of the time
+  running out.
 - Public pages: privacy, terms, deleting an account.
 - Rate limits on devices, sign-in links, invitations, drafts and pairing codes.
 - A simulated phone, so all of it can be tried before a real one exists.
 
 ## Pending — the web app
 
-- **The AI question has not been run against the live service.** The key is in
-  Vercel. It can be checked on the first digest after the next deploy.
 - **Deleting an account another man shared.** Done by hand until the choice in
   `docs/DECISIONS.md` § 41 is made. Both stores require it before a phone app is
   submitted.

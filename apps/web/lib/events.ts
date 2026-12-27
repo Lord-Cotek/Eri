@@ -13,7 +13,7 @@
 import "server-only";
 
 import type { EventState } from "@eri/protocol";
-import { DISCLOSURE_NOTE_MAX_LENGTH, applyAction, windowExpiryFrom } from "@eri/protocol";
+import { DISCLOSURE_NOTE_MAX_LENGTH, LAPSE_AFTER_MS, applyAction, lapseDueAt, windowExpiryFrom } from "@eri/protocol";
 import { Prisma, type EventCategory } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
@@ -111,13 +111,19 @@ export type ResolveOutcome =
  * `note` is his own words and the only free text that ever reaches the ally.
  * Contesting does not take an event out of the record — CONTESTED is reported,
  * labelled as contested. There is no escape hatch.
+ *
+ * `sentAt` is when his answer reached the server, not when it was looked at: a
+ * slow lookup must not turn an answer given in time into a late one.
  */
 export async function resolveBySubject(input: {
   eventId: string;
   subjectId: string;
   action: "DISCLOSE" | "CONTEST";
   note?: string;
+  sentAt?: Date;
 }): Promise<ResolveOutcome> {
+  const now = input.sentAt ?? new Date();
+
   const event = await prisma.event.findUnique({
     where: { id: input.eventId },
     include: {
@@ -133,7 +139,10 @@ export async function resolveBySubject(input: {
   // Once the covenant has ended there is no ally to tell. See `lapseExpiredEvents`.
   if (event.covenant.status !== "ACTIVE") return { ok: false, reason: "COVENANT_ENDED" };
 
-  const now = new Date();
+  // The window beat him to it. That is not "already settled": he has to know
+  // that what he wrote did not go.
+  if (event.state === "LAPSED") return { ok: false, reason: "WINDOW_EXPIRED" };
+
   const transition = applyAction({
     state: event.state,
     action: input.action,
@@ -169,7 +178,10 @@ export async function resolveBySubject(input: {
     });
     return { resolved: true as const, delivery };
   });
-  if (!outcome.resolved) return { ok: false, reason: "ALREADY_RESOLVED" };
+  if (!outcome.resolved) {
+    const settled = await prisma.event.findUnique({ where: { id: event.id }, select: { state: true } });
+    return { ok: false, reason: settled?.state === "LAPSED" ? "WINDOW_EXPIRED" : "ALREADY_RESOLVED" };
+  }
 
   await deliver(outcome.delivery);
 
@@ -177,7 +189,8 @@ export async function resolveBySubject(input: {
 }
 
 /**
- * Lapse every window that has run out. Called by the sweep job.
+ * Lapse every window that has run out. Called by the sweep, and by the sweep's
+ * own wait for the next one (`lapseOnTime`).
  *
  * Each event is claimed with a guarded update in the same transaction as the
  * ally's record of it, so two overlapping sweeps cannot report the same lapse
@@ -189,7 +202,7 @@ export async function resolveBySubject(input: {
  */
 export async function lapseExpiredEvents(now = new Date()): Promise<number> {
   const expired = await prisma.event.findMany({
-    where: { state: "PENDING", windowExpiresAt: { lte: now } },
+    where: { state: "PENDING", windowExpiresAt: { lte: new Date(now.getTime() - LAPSE_AFTER_MS) } },
     include: {
       covenant: { select: { status: true, allyId: true, subject: { select: { timeZone: true } } } },
     },
@@ -234,4 +247,50 @@ export async function lapseExpiredEvents(now = new Date()): Promise<number> {
   }
 
   return lapsed;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Wait for each window that ends before `until`, and lapse it when it does.
+ *
+ * The sweep comes every ten minutes, so on its own it told an ally up to ten
+ * minutes late. No window is shorter than ten minutes, so some sweep always
+ * runs while each one is open: that sweep stays for it.
+ *
+ * Nothing is asked of the database while it waits, and with no window about to
+ * end it returns at once. If it is cut short, the next sweep lapses what it
+ * left. If two of them wait for the same window, the guarded update in
+ * `lapseExpiredEvents` lets one report it.
+ */
+export async function lapseOnTime(until: Date): Promise<number> {
+  let lapsed = 0;
+  for (;;) {
+    const next = await patiently(() =>
+      prisma.event.findFirst({
+        where: { state: "PENDING", windowExpiresAt: { lte: until } },
+        orderBy: { windowExpiresAt: "asc" },
+        select: { windowExpiresAt: true },
+      }),
+    );
+    if (!next) return lapsed;
+
+    await sleep(Math.max(0, lapseDueAt(next.windowExpiresAt).getTime() - Date.now()) + 50);
+    lapsed += await patiently(() => lapseExpiredEvents());
+  }
+}
+
+/**
+ * The database goes to sleep while nobody asks it anything, and drops the
+ * connection. The first question after a long wait may find that out.
+ */
+async function patiently<T>(job: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await job();
+    } catch (error) {
+      if (attempt === 4) throw error;
+      await sleep(attempt * 1000);
+    }
+  }
 }

@@ -120,6 +120,9 @@ silence is never reported**. It is not optional.
 Hobby plans limit cron to once per day. The sweep needs to run every 10 minutes
 to be honest about a 30-minute grace window, so this needs a Pro plan.
 
+A sweep that finds a window about to end stays until it does, so it may run for
+eleven minutes. Its `maxDuration` is 800 seconds, which is Pro's limit.
+
 Verify after the first deploy:
 
 ```bash
