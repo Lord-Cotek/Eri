@@ -115,6 +115,12 @@ export default async function AllyPage(props: { searchParams: Promise<{ with?: s
           </nav>
         )}
 
+        {/* ── Whose page this is. One line, so the question stays on top. ── */}
+        <p className="max-w-prose text-sm text-muted">
+          You are <span className="text-ink">{subject}</span>&apos;s ally. This page is about him, and what he agreed you
+          would be told.
+        </p>
+
         {/* ── The question. The top of the page, always. ───────────── */}
         <section>
           <Eyebrow>Ask him this week</Eyebrow>

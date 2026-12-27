@@ -9,7 +9,7 @@ import { Shell } from "@/components/Shell";
 import { TimeZoneSync } from "@/components/TimeZoneSync";
 import { Button, Card, Eyebrow, Notice, StatCard } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
-import { declinedInvite, displayName, endedCovenant, inviteUrl, subjectCovenant } from "@/lib/covenant";
+import { allyCovenants, declinedInvite, displayName, endedCovenant, inviteUrl, subjectCovenant } from "@/lib/covenant";
 import { namePattern } from "@/lib/elerii";
 import {
   antecedentSummary,
@@ -72,12 +72,21 @@ export default async function SubjectPage({ searchParams }: { searchParams: Prom
     const declined = await declinedInvite(userId);
     const ended = declined ? null : await endedCovenant(userId);
     const his = ended?.subjectId === userId ? ended : null;
+    // A man may be only somebody's ally. He is in a covenant, so he is not told that he is in none.
+    const allyOf = (await allyCovenants(userId))
+      .filter((theirs) => theirs.status === "ACTIVE")
+      .map((theirs) => displayName(theirs.subject));
+    const names = new Intl.ListFormat("en", { type: "conjunction" }).format(allyOf);
     return (
       <Shell active="/subject" showSimulator={simulatorEnabled()}>
         <div className="rise max-w-prose">
           <Eyebrow>You</Eyebrow>
           <h1 className="mt-5 font-serif text-3xl">
-            {his ? "Your covenant has ended." : "You are not in a covenant yet."}
+            {his
+              ? "Your covenant has ended."
+              : allyOf.length > 0
+                ? `You are ${names}\u2019s ally.`
+                : "You are not in a covenant yet."}
           </h1>
           {his && (
             <p className="mt-4 text-sm text-muted">
@@ -94,12 +103,37 @@ export default async function SubjectPage({ searchParams }: { searchParams: Prom
               </Notice>
             </div>
           )}
-          <p className="mt-4 text-sm text-muted">
-            Ẹ̀rí does nothing on its own. It needs two men who both signed.
-          </p>
-          <div className="mt-8">
-            <Button href="/covenant/new">Start a covenant</Button>
-          </div>
+          {allyOf.length > 0 ? (
+            <>
+              <p className="mt-4 text-sm text-muted">
+                {his ? `You are still ${names}\u2019s ally. ` : ""}
+                What reaches you as an ally is on the Ally page. You need nothing on your own phone for it.
+              </p>
+              <div className="mt-8">
+                <Button href="/ally">Open the Ally page</Button>
+              </div>
+              <div className="mt-12 border-t border-border pt-8">
+                <p className="text-sm text-muted">
+                  This page is for a covenant of your own, where someone is told about you. You do not have one now, and
+                  you do not need one to be an ally.
+                </p>
+                <div className="mt-6">
+                  <Button href="/covenant/new" variant="ghost">
+                    Start a covenant
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="mt-4 text-sm text-muted">
+                Ẹ̀rí does nothing on its own. It needs two men who both signed.
+              </p>
+              <div className="mt-8">
+                <Button href="/covenant/new">Start a covenant</Button>
+              </div>
+            </>
+          )}
         </div>
       </Shell>
     );

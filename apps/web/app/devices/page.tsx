@@ -12,7 +12,7 @@ import { PairingCodeButton, RetireDeviceButton } from "@/components/DeviceContro
 import { Shell } from "@/components/Shell";
 import { Card, Eyebrow, TONE_TEXT, type Tone } from "@/components/ui";
 import { currentUserId } from "@/lib/auth";
-import { displayName, subjectCovenant } from "@/lib/covenant";
+import { allyCovenants, displayName, subjectCovenant } from "@/lib/covenant";
 import { devicesFor } from "@/lib/queries";
 import { dayAndTime, humanDuration, zoneOf } from "@/lib/time";
 import { simulatorEnabled } from "@/lib/dev-simulator";
@@ -40,6 +40,8 @@ export default async function DevicesPage() {
 
   const covenant = await subjectCovenant(userId);
   const devices = await devicesFor(userId);
+  // An ally has nothing to install, and would otherwise be told to wait for an ally of his own.
+  const isAlly = !covenant && (await allyCovenants(userId)).some((theirs) => theirs.status === "ACTIVE");
   const zone = zoneOf(covenant?.subject);
   const allyName = covenant?.ally ? displayName(covenant.ally) : "your ally";
 
@@ -67,7 +69,11 @@ export default async function DevicesPage() {
               <p className="text-sm text-muted">
                 {covenant?.status === "ACTIVE"
                   ? "No devices yet. The Android app is being tested and is not in Google Play, so it is installed by hand. When it is on your phone, make a code below and type it in there. The iPhone app is still being built."
-                  : "Devices can be registered once your ally has signed."}
+                  : isAlly
+                    ? "You are an ally, so there is nothing to install or register here. This page is for the phone of a man who has a covenant of his own."
+                    : covenant
+                      ? "Devices can be registered once your ally has signed."
+                      : "You have no covenant yet. Devices can be registered once you have one and your ally has signed."}
               </p>
             </Card>
           ) : (

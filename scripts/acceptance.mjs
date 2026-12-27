@@ -123,6 +123,17 @@ async function main() {
   await allyPage.check('input[name="agree"]');
   await allyPage.click('form >> button[type="submit"] >> nth=0');
   await allyPage.waitForURL("**/ally");
+  check("the ally page says whose ally he is", (await allyPage.locator("main").innerText()).includes("You are "));
+  await allyPage.goto("/subject");
+  check(
+    "a man who is only an ally is not told he is in no covenant",
+    /You are .+\u2019s ally\./.test(await allyPage.locator("h1").innerText()),
+  );
+  await allyPage.goto("/devices");
+  check("an ally is told there is nothing to install", (await allyPage.locator("main").innerText()).includes("nothing to install"));
+  await allyPage.goto("/subject");
+  await allyPage.getByRole("link", { name: "Open the Ally page" }).click();
+  await allyPage.waitForURL("**/ally");
 
   covenant = await prisma.covenant.findUnique({ where: { id: covenant.id } });
   check("ally signed", Boolean(covenant.allySignedAt));
