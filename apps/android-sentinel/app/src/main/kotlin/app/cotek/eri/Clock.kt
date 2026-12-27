@@ -21,11 +21,18 @@ import android.os.SystemClock
  */
 object Clock {
     private const val EVERY = 15 * 60_000L
+
+    /**
+     * Android may hold an alarm back by three quarters of the wait it was asked
+     * for. Asked for nine minutes, it comes within sixteen. Asked for fifteen, it
+     * would come within twenty-six.
+     */
+    const val ALARM = 9 * 60_000L
     private const val JOB = 1
     private var failures = 0
 
     fun start(context: Context) {
-        alarm(context, EVERY)
+        alarm(context, ALARM)
         val jobs = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
         if (jobs.getPendingJob(JOB) == null) {
             jobs.schedule(
@@ -46,7 +53,7 @@ object Clock {
     /** One minute, then two, then four, and never longer than the usual interval. */
     @Synchronized
     fun retrySoon(context: Context) {
-        alarm(context, minOf(EVERY, 60_000L shl minOf(failures, 4)))
+        alarm(context, minOf(ALARM, 60_000L shl minOf(failures, 4)))
         failures++
     }
 
@@ -93,9 +100,9 @@ class CheckInJob : JobService() {
         val store = Store(this)
         if (!store.paired) return false
         SentinelService.start(this)
-        Clock.alarm(this, 15 * 60_000L)
+        Clock.alarm(this, Clock.ALARM)
         // The alarm usually got there first.
-        if (System.currentTimeMillis() - store.lastCheckIn in 0 until 10 * 60_000L) return false
+        if (System.currentTimeMillis() - store.lastCheckIn in 0 until Clock.ALARM) return false
         Sync.run(this, checkIn = true) { jobFinished(params, false) }
         return true
     }
