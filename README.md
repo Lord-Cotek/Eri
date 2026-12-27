@@ -126,7 +126,8 @@ actions. It 404s in production.
 
 `/api/cron/sweep`, every 10 minutes via Vercel Cron (see `apps/web/vercel.json`). It
 lapses expired windows and tells the allies, opens and escalates silences,
-generates weekly digests, and prunes spent nonces. Authorised by
+generates weekly digests, and prunes spent nonces. Then it waits for any window
+that ends before the next sweep, so the ally is told on time. Authorised by
 `CRON_SECRET`; with no secret configured the endpoint is closed, not open.
 
 ---

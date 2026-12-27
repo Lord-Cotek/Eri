@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
-import { DISCLOSURE_NOTE_MAX_LENGTH, EVENT_CATEGORY_LABELS, type EventCategory } from "@eri/protocol";
+import { DISCLOSURE_NOTE_MAX_LENGTH, EVENT_CATEGORY_LABELS, type EventCategory, type EventState } from "@eri/protocol";
 
 import { contestAction, discloseAction, type ResolveState } from "@/app/actions/events";
 import { Card, Eyebrow, Notice } from "@/components/ui";
@@ -19,6 +20,8 @@ import { Card, Eyebrow, Notice } from "@/components/ui";
  *     device and pressure is not what produces honesty.
  *   - One primary action. "Tell him yourself." Contesting is available and
  *     honest about what it costs.
+ *   - When the time is up the form goes. A box that still holds his words over
+ *     a dead button lets him believe they were sent.
  */
 
 type Props = {
@@ -32,9 +35,25 @@ type Props = {
   contesting?: boolean;
 };
 
-function useCountdown(expiresAt: string): { text: string; expired: boolean } {
+type Standing = { now: string; state: EventState; allyTold: boolean };
+
+async function standing(eventId: string): Promise<Standing | null> {
+  try {
+    const response = await fetch(`/api/events/${encodeURIComponent(eventId)}`, { cache: "no-store" });
+    return response.ok ? ((await response.json()) as Standing) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The time left, by the server's clock. A phone that runs a minute slow would
+ * otherwise show him a minute he does not have.
+ */
+function useCountdown(eventId: string, expiresAt: string): { text: string; expired: boolean } {
   const target = useMemo(() => new Date(expiresAt).getTime(), [expiresAt]);
   const [now, setNow] = useState<number | null>(null);
+  const [ahead, setAhead] = useState(0);
 
   useEffect(() => {
     setNow(Date.now());
@@ -42,11 +61,22 @@ function useCountdown(expiresAt: string): { text: string; expired: boolean } {
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    let gone = false;
+    const asked = Date.now();
+    void standing(eventId).then((answer) => {
+      if (!gone && answer) setAhead(new Date(answer.now).getTime() - (asked + Date.now()) / 2);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [eventId]);
+
   // Rendered blank on the server so the markup does not disagree with the
   // client on first paint.
   if (now === null) return { text: "", expired: false };
 
-  const remaining = Math.max(0, target - now);
+  const remaining = Math.max(0, target - (now + ahead));
   const minutes = Math.floor(remaining / 60_000);
   const seconds = Math.floor((remaining % 60_000) / 1000);
   return {
@@ -55,14 +85,41 @@ function useCountdown(expiresAt: string): { text: string; expired: boolean } {
   };
 }
 
+/** Asks, once the time is up, until the event is settled. Null until it is. */
+function useSettled(eventId: string, timeUp: boolean): Standing | null {
+  const [settled, setSettled] = useState<Standing | null>(null);
+
+  useEffect(() => {
+    if (!timeUp || settled) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let gone = false;
+    let asked = 0;
+    const ask = async () => {
+      const answer = document.hidden ? null : await standing(eventId);
+      if (gone) return;
+      if (answer && answer.state !== "PENDING") {
+        setSettled(answer);
+        return;
+      }
+      asked += 1;
+      timer = setTimeout(ask, asked < 20 ? 4_000 : 30_000);
+    };
+    void ask();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [eventId, timeUp, settled]);
+
+  return settled;
+}
+
 function SubmitButton({
   children,
   tone,
-  disabled = false,
 }: {
   children: string;
   tone: "primary" | "ghost";
-  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   const cls =
@@ -72,7 +129,7 @@ function SubmitButton({
   return (
     <button
       type="submit"
-      disabled={pending || disabled}
+      disabled={pending}
       className={`inline-flex items-center justify-center px-5 py-2.5 text-sm transition-colors duration-200 ease-editorial disabled:opacity-40 ${cls}`}
     >
       {pending ? "Sending" : children}
@@ -81,7 +138,7 @@ function SubmitButton({
 }
 
 export function PendingEventCard({ eventId, category, clock, windowExpiresAt, allyName, contesting = false }: Props) {
-  const { text, expired } = useCountdown(windowExpiresAt);
+  const { text, expired } = useCountdown(eventId, windowExpiresAt);
   const [note, setNote] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
@@ -91,16 +148,33 @@ export function PendingEventCard({ eventId, category, clock, windowExpiresAt, al
   /** What to show when his words read as a crisis, and which form they came from. */
   const [crisis, setCrisis] = useState<{ message: string; from: "disclose" | "contest" | "draft" } | null>(null);
 
-  const [discloseState, disclose] = useActionState<ResolveState, FormData>(async (previous, formData) => {
+  const [discloseState, disclose, disclosing] = useActionState<ResolveState, FormData>(async (previous, formData) => {
     const next = await discloseAction(previous, formData);
     if (next.crisis) setCrisis({ message: next.crisis.message, from: "disclose" });
     return next;
   }, {});
-  const [contestState, contest] = useActionState<ResolveState, FormData>(async (previous, formData) => {
+  const [contestState, contest, contestSending] = useActionState<ResolveState, FormData>(async (previous, formData) => {
     const next = await contestAction(previous, formData);
     if (next.crisis) setCrisis({ message: next.crisis.message, from: "contest" });
     return next;
   }, {});
+
+  // An answer already on its way is not cut off by the clock: the server decides
+  // whether it came in time, and says so.
+  const answered = Boolean(discloseState.ok || contestState.ok);
+  const timeUp =
+    !answered &&
+    !disclosing &&
+    !contestSending &&
+    (expired || Boolean(discloseState.tooLate || contestState.tooLate));
+  const settled = useSettled(eventId, timeUp);
+
+  // He answered it somewhere else. The page knows how to say that.
+  const router = useRouter();
+  const answeredElsewhere = settled !== null && settled.state !== "LAPSED";
+  useEffect(() => {
+    if (answeredElsewhere) router.refresh();
+  }, [answeredElsewhere, router]);
 
   async function askElerii() {
     setDrafting(true);
@@ -154,6 +228,48 @@ export function PendingEventCard({ eventId, category, clock, windowExpiresAt, al
     );
   }
 
+  if (timeUp && !answeredElsewhere) {
+    const unsent = [note, contestNote].map((words) => words.trim()).filter(Boolean);
+    return (
+      <>
+        {/* People to call do not go away because a window did. */}
+        {crisis && (
+          <Card tone="alert" className="mb-6 p-8">
+            <Eyebrow>Stop</Eyebrow>
+            <p className="mt-4 whitespace-pre-line text-sm text-ink">{crisis.message}</p>
+          </Card>
+        )}
+        <Card tone="amber" className="p-8">
+          <Eyebrow>Time is up</Eyebrow>
+          <div role="status">
+            <h2 className="mt-5 font-serif text-3xl">The time ran out.</h2>
+            <p className="mt-4 text-sm text-ink">
+              {settled === null
+                ? `${allyName} is being told now that an event was not disclosed.`
+                : settled.allyTold
+                  ? `${allyName} has been told that an event was not disclosed.`
+                  : `Nothing was sent to ${allyName}.`}
+            </p>
+          </div>
+          <p className="mt-3 text-sm text-muted">
+            {EVENT_CATEGORY_LABELS[category]} at {clock}. You can still talk to him yourself.
+          </p>
+          {unsent.length > 0 && (
+            <div className="mt-8 border-t border-border pt-6">
+              <p className="text-sm text-ink">What you wrote was not sent. {allyName} has not seen it.</p>
+              {unsent.map((words, index) => (
+                <p key={index} className="mt-3 whitespace-pre-line border-l-2 border-border pl-4 text-sm text-muted">
+                  {words}
+                </p>
+              ))}
+              <p className="mt-3 text-xs text-muted">It is only on this screen. Copy it if you want to keep it.</p>
+            </div>
+          )}
+        </Card>
+      </>
+    );
+  }
+
   if (crisis) {
     const contesting = crisis.from === "contest";
     const words = contesting ? contestNote : note;
@@ -202,9 +318,7 @@ export function PendingEventCard({ eventId, category, clock, windowExpiresAt, al
 
       <p className="mt-4 text-sm text-muted">
         {EVENT_CATEGORY_LABELS[category]} at {clock}. Nothing has been sent to {allyName}.
-        {expired
-          ? " The window has closed, and it will be reported as it stands."
-          : " He will not know unless you tell him, or the window lapses."}
+        {" He will not know unless you tell him, or the window lapses."}
       </p>
 
       <form action={disclose} className="mt-8 space-y-4">
@@ -221,13 +335,11 @@ export function PendingEventCard({ eventId, category, clock, windowExpiresAt, al
         />
 
         <div className="flex flex-wrap items-center gap-4">
-          <SubmitButton tone="primary" disabled={expired}>
-            Tell him yourself
-          </SubmitButton>
+          <SubmitButton tone="primary">Tell him yourself</SubmitButton>
           <button
             type="button"
             onClick={askElerii}
-            disabled={drafting || expired}
+            disabled={drafting}
             className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40"
           >
             {drafting ? "Ẹlẹ́rìí is writing" : "Ask Ẹlẹ́rìí for words"}
@@ -269,9 +381,7 @@ export function PendingEventCard({ eventId, category, clock, windowExpiresAt, al
             />
             {contestState.error && <Notice tone="alert">{contestState.error}</Notice>}
             <div className="flex gap-4">
-              <SubmitButton tone="ghost" disabled={expired}>
-                Mark as contested
-              </SubmitButton>
+              <SubmitButton tone="ghost">Mark as contested</SubmitButton>
               <button
                 type="button"
                 onClick={() => setShowContest(false)}

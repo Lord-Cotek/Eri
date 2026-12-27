@@ -20,7 +20,7 @@ const REASONS: Record<string, string> = {
   NOT_FOUND: "That event does not exist.",
   NOT_YOURS: "That is not your event.",
   ALREADY_RESOLVED: "That event has already been settled.",
-  WINDOW_EXPIRED: "The window closed. It has been reported as it stands.",
+  WINDOW_EXPIRED: "The time ran out before this reached us, so it was not sent.",
   COVENANT_ENDED: "That covenant has ended. Nothing further is sent to him.",
   ILLEGAL: "That cannot be done to this event.",
 };
@@ -28,6 +28,8 @@ const REASONS: Record<string, string> = {
 export type ResolveState = ActionState & {
   /** Set when his words read as a crisis. Nothing has been sent yet. */
   crisis?: { message: string; note: string };
+  /** The window ended before his answer arrived. Nothing he wrote was sent. */
+  tooLate?: boolean;
 };
 
 /**
@@ -46,6 +48,7 @@ function stopForCrisis(formData: FormData, note: string): ResolveState | null {
 }
 
 async function resolve(action: "DISCLOSE" | "CONTEST", formData: FormData): Promise<ResolveState> {
+  const sentAt = new Date();
   const userId = await currentUserId();
   if (!userId) return { error: "Sign in first." };
 
@@ -55,8 +58,10 @@ async function resolve(action: "DISCLOSE" | "CONTEST", formData: FormData): Prom
   const stopped = stopForCrisis(formData, note);
   if (stopped) return stopped;
 
-  const result = await resolveBySubject({ eventId, subjectId: userId, action, note });
-  if (!result.ok) return { error: REASONS[result.reason] ?? "That did not work." };
+  const result = await resolveBySubject({ eventId, subjectId: userId, action, note, sentAt });
+  if (!result.ok) {
+    return { error: REASONS[result.reason] ?? "That did not work.", tooLate: result.reason === "WINDOW_EXPIRED" };
+  }
 
   revalidatePath("/subject");
   revalidatePath("/ally");

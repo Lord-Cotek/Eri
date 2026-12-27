@@ -8,7 +8,7 @@
   ],
   "functions": {
     "app/api/cron/sweep/route.ts": {
-      "maxDuration": 60
+      "maxDuration": 800
     }
   }
 }

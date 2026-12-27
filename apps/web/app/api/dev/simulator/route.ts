@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: true });
       case "sweep": {
         // Runs the same functions the cron route does, so a demo does not have
-        // to wait ten minutes to watch a window lapse.
+        // to wait for one to watch a window lapse.
         const now = new Date();
         return NextResponse.json({
           ok: true,

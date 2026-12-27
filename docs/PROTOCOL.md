@@ -335,6 +335,9 @@ subject contests in window   → CONTESTED  → ally: "Flagged; he says false po
 window expires, no action    → LAPSED     → ally: "An event was not disclosed."
 ```
 
+An answer that reaches the server within `ANSWER_ARRIVAL_MS` of the end still
+counts. The window lapses `LAPSE_AFTER_MS` after it.
+
 Transitions are one-way and append-only. Events are never deleted, and nothing
 changes state after `resolvedAt` is set. There is no `DISMISSED`.
 
@@ -379,6 +382,8 @@ them:
 | `GRACE_WINDOW_MIN_MINUTES` | 10 |
 | `GRACE_WINDOW_MAX_MINUTES` | 60 |
 | `GRACE_WINDOW_DEFAULT_MINUTES` | 30 |
+| `ANSWER_ARRIVAL_MS` | 5000 |
+| `LAPSE_AFTER_MS` | 10000 |
 | `DISCLOSURE_NOTE_MAX_LENGTH` | 500 |
 | `MAX_CLOCK_SKEW_SECONDS` | 300 |
 
