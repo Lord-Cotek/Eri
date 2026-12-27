@@ -80,13 +80,12 @@ object Notices {
         } else {
             "Nothing has been sent to him. You have until ${Times.clock(context, expires)}."
         }
-        val public = builder(context, CHANNEL_WINDOW).setContentTitle("Ẹ̀rí").setContentText("Something is waiting for you.").build()
         val note = builder(context, CHANNEL_WINDOW)
             .setContentTitle("Do you want to tell him yourself?")
             .setContentText("Something was flagged at $at.")
             .setStyle(Notification.BigTextStyle().bigText("Something was flagged at $at. $rest"))
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(public)
+            // Not on the lock screen, where somebody else may be the one to read it.
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setOnlyAlertOnce(!alert)
             .setAutoCancel(true)
             .setContentIntent(activity(context, 10, Intent(context, PromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))

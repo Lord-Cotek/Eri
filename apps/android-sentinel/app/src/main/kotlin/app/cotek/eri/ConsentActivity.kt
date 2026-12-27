@@ -16,6 +16,8 @@ class ConsentActivity : Activity() {
             finish()
             return
         }
+        // However he got here, the first page must not ask the same thing again behind it.
+        SentinelService.offered = true
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         // One app at a time is no use here, so that choice is not offered.
         val question = if (Build.VERSION.SDK_INT >= 34) {

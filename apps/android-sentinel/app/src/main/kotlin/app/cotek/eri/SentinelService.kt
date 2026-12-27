@@ -239,7 +239,10 @@ class SentinelService : Service() {
                 if (action == Intent.ACTION_USER_PRESENT) {
                     val locked = store.lastLocked
                     if (locked != 0L) say(signals.unlocked(now, now - locked), now)
-                    if (watcher == null && store.ready) Notices.askToLook(this@SentinelService, Notices.Why.LOCKED)
+                    if (watcher == null && store.ready) {
+                        offered = false
+                        Notices.askToLook(this@SentinelService, Notices.Why.LOCKED)
+                    }
                 }
                 nextLook = 0L
                 wake()
@@ -274,6 +277,10 @@ class SentinelService : Service() {
         private const val STEP = 2_000L
         private const val EVERY = 9_000L
         private const val BLIND_AFTER = 180_000L
+
+        /** True once the app has put Android's question in front of him since the last unlock. */
+        @Volatile
+        var offered = false
 
         /** Whether it can see the screen right now. Read by the first screen. */
         @Volatile

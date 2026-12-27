@@ -70,6 +70,11 @@ class MainActivity : Activity() {
             SentinelService.start(this)
             Sync.refresh(this)
         }
+        // He opened the app and it cannot see: spare him a step, once. Closing the question is an answer too.
+        if (store.paired && store.ready && !SentinelService.looking && !SentinelService.offered) {
+            SentinelService.offered = true
+            startActivity(Intent(this, ConsentActivity::class.java))
+        }
         // Something may have changed while he was in Android's settings.
         if (!fits()) screen = first()
         draw()
