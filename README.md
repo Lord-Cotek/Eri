@@ -65,7 +65,7 @@ The simulator is a first-class client of a public API, not a test fixture.
 eri/
   apps/web/                 the platform — Next.js 15, all of it
   apps/ios-sentinel/        stub
-  apps/android-sentinel/    the Android app, version 0.1.0, installed by hand
+  apps/android-sentinel/    the Android app, version 0.3.0, installed by hand
   packages/protocol/        event schema, categories, state machine, signing
   packages/simulator/       eri-sim — the simulated sentinel
   docs/                     privacy invariants, protocol, brand, decisions

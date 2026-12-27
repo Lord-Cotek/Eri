@@ -26,21 +26,24 @@ Checked against the code on 27 December 2026. This is the short account;
   submitted.
 - **Legal review** of the covenant terms and the privacy policy, and the
   registered company name in the policy.
-- **The terms version 2026-12-28 has not been signed by anybody.** It says what
-  the Android app does with the screen. A covenant signed before it stays on the
-  old wording, which says no screenshots are taken, so the two men in it should
-  read the new one, or end it and sign again, before the app is used in it. An
-  iPhone app that blocks would need another revision.
+- **The terms version 2026-12-29** adds the accessibility permission and what the
+  ally is told about gaps. A covenant signed before it stays on the wording it was
+  signed on, so the two men in it should read the new one, or end it and sign
+  again. An iPhone app that blocks would need another revision.
 
 ## Built — the first Android app
 
-`apps/android-sentinel`, version 0.1.0. Installed by hand, not on Google Play. It
-pairs, checks in, looks at the screen, asks him first, and says when it cannot
-look. Its README says how it was tested and what only a real phone can show.
+`apps/android-sentinel`, version 0.3.0. Installed by hand, not on Google Play. It
+pairs, checks in, looks at the screen, asks him first, and says how long it went on
+and when it could not see. Its README says how it was tested and what only a real phone can show.
 
 - **The server side** went live with it on 27 December 2026: one additive
   migration, `20261227120000_android_watching`, so the site can tell "checking
   in, cannot see" from a good week.
+- **For 0.3.0** the site needs a second additive migration,
+  `20261228090000_gaps` and `20261228090100_event_went_on`. Until it is live the app
+  works, and the site ignores what it says about gaps and lengths: an ally hears that
+  it is off after six hours, as before.
 - **Not done:** Google Play, in-app account deletion, a longer trial on a phone
   he really uses, and any measurement of what it misses.
 
@@ -97,11 +100,10 @@ that rule worldwide from 2027.
 Also current:
 
 - New apps must target Android 16 (API 36).
-- Screen capture needs a declared foreground service type and a video of a user
-  starting it. Android asks again each session, and since a 2025 update of
-  Android 15 every
-  [lock of the phone](https://developer.android.com/media/grow/media-projection)
-  ends the session.
+- The accessibility permission, which the app uses since 0.3.0, needs a
+  [declaration, a video and a disclosure in the app](https://support.google.com/googleplay/android-developer/answer/10964491)
+  that he agrees to first. Google says that monitoring apps are not accessibility
+  tools, so each one is judged by a reviewer.
 - The Play data safety form must declare what the web app collects: email, name,
   events and notes. `docs/PHASE-2-PREREQUISITES.md` used to say to declare that
   nothing leaves the device, which is not true.

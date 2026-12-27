@@ -182,6 +182,7 @@ Store `deviceId` alongside the private key. It is needed on every later request.
 | `confidence` | number, 0–1 inclusive | classifier confidence |
 | `classifierVersion` | string | |
 | `eventKey` | string, 16 to 64, optional | the device's own random id for this event, **the same on every retry** |
+| `lastSeenAt` | RFC 3339 instant, optional | until when it went on, on an event sent again |
 
 Categories: `EXPLICIT_IMAGE`, `EXPLICIT_VIDEO`, `EXPLICIT_TEXT`, `SUGGESTIVE`,
 `BLOCKED_ATTEMPT`, `UNKNOWN`.
@@ -191,6 +192,11 @@ Categories: `EXPLICIT_IMAGE`, `EXPLICIT_VIDEO`, `EXPLICIT_TEXT`, `SUGGESTIVE`,
 ```json
 { "eventId": "clx…", "state": "PENDING", "windowExpiresAt": "2026-08-17T01:44:00.000Z" }
 ```
+
+`state` is `PENDING` the first time. An event that goes on is sent again with the same
+`eventKey` and a later `lastSeenAt`, at most every 90 seconds. It opens no second
+window, and `state` then says how it stands: once it is not `PENDING`, he has answered,
+and what comes next is an event with a key of its own.
 
 > Note what is absent from the request. There is no image, no URL, no app, no
 > page text, no free-text field of any kind. A sentinel physically cannot send
@@ -220,9 +226,20 @@ man deleting the app, so it makes the absence reportable instead.
 | `watching` | boolean, optional |
 
 `watching` is `false` when the phone has been in use and the sentinel has not
-been able to look. Android takes screen capture back at every restart, and on
-newer versions at every lock, until the man allows it again. Leave it out if the
-sentinel cannot tell. See § 8.
+been able to look. Leave it out if the sentinel cannot tell. See § 8.
+
+A sentinel that keeps account of its gaps says so, one gap to a heartbeat:
+
+| Field | Type | Notes |
+|---|---|---|
+| `gapKey` | string, 16 to 64 | the device's own random id for this gap, the same every time |
+| `gapReason` | `OFF \| STOPPED \| BLOCKED \| HIDDEN` | the permission is off; the app was stopped; it is on and gets no picture; the app on the screen hides itself |
+| `gapStartedAt` | RFC 3339 instant | |
+| `gapUsedMinutes` | integer | minutes the phone was in use in it, not minutes on the clock |
+| `gapEndedAt` | RFC 3339 instant, optional | sent once, when it is over |
+
+The ally is told when a gap first arrives and once more when it is over. There is no
+field for what was open.
 
 **200:**
 
@@ -360,7 +377,7 @@ A device that has never sent a heartbeat is timed from registration, so a
 sentinel that was installed and never ran is not invisible.
 
 **Checking in and unable to look.** A device that keeps its heartbeat and sends
-`watching: false` is not quiet, and must not read as a quiet week either. The same
+`watching: false` with no gap beside it (sentinels before 0.3.0) is not quiet, and must not read as a quiet week either. The same
 two thresholds run from the first such heartbeat, and the record is kept as
 `NOT_WATCHING` where the other is `QUIET`. The ally is told in different words:
 the phone is there, and Ẹ̀rí cannot see. The first heartbeat with `watching: true`

@@ -29,10 +29,13 @@ request. A device physically cannot send a sentence.
 ## 2. Events carry only category, timestamp, confidence, classifier version, device id
 
 That is the entire payload. None of its fields describes what was seen. A device
-may add a random id of its own, so that a retry is not counted as a second event.
+may add a random id of its own, so that a retry is not counted as a second event, and
+until when it went on, so that he is asked once and not once a minute.
 
 A heartbeat says that the device is there, its versions, and whether it has been
-able to look. Never at what.
+able to look. If the phone was in use and was not seen, it says which of four kinds of
+gap that was, when it began and ended, and the minutes of use. Never at what, and never
+what was open.
 
 Categories are deliberately coarse and deliberately few
 (`EXPLICIT_IMAGE`, `EXPLICIT_VIDEO`, `EXPLICIT_TEXT`, `SUGGESTIVE`,
@@ -162,12 +165,16 @@ content field would reach the database through the wire schemas just as easily.
 It also reads the Android app. `Envelope.kt` is the only file there that builds a
 request, and the script holds the list of the words it may use. It stops on a
 word that is not on the list, on a second place that opens a connection, and on
-anything that writes a log line, a file or a picture.
+anything that writes a log line, a file or a picture. It also reads
+`res/xml/look.xml`, where the app says what it wants of Android's accessibility
+permission. Pictures of the screen are the only thing allowed there: Android then
+gives it no words, no keys and no buttons, whatever the code asks.
 
 ## What "on-device" means
 
 The Android sentinel is the one component that ever holds content. The same
 invariants apply there and are stricter, not looser: the classifier output must be reduced to a category
 *before* it leaves the process that produced it, and the buffer holding the
-frame must not outlive that call. In `Watcher.kt` one small frame exists at a
-time, in memory, and is overwritten as soon as it has a score.
+frame must not outlive that call. In `LookService.kt` Android hands over one
+picture of the screen; `Watcher.kt` makes it small at once and overwrites it as soon as
+it has a score. One exists at a time, in memory.

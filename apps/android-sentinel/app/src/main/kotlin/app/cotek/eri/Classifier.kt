@@ -45,12 +45,20 @@ class Classifier(context: Context) : AutoCloseable {
                 val along = run * part / 2
                 if (frame.width > frame.height) Piece(along, 0, side, side) else Piece(0, along, side, side)
             }
-            for (piece in Regions.find(frame.pixels, frame.width, frame.height) + squares) {
+            fun judge(piece: Piece): Score {
                 fill(frame, piece)
                 parts++
-                val here = together()
+                return together()
+            }
+            for (piece in Regions.find(frame.pixels, frame.width, frame.height) + squares) {
+                val here = judge(piece)
                 if (here.total > worst.total) worst = here
             }
+            // A gallery shows dozens of small pictures at once, so a doubt about one of them is
+            // not enough. It takes two, or one that is beyond doubt.
+            val tiles = Regions.tiles(frame.pixels, frame.width, frame.height).map { judge(it) }.sortedByDescending { it.total }
+            val gallery = tiles.firstOrNull { it.total >= SURE } ?: tiles.getOrNull(1)
+            if (gallery != null && gallery.total > worst.total) worst = gallery
         } finally {
             for (i in 0 until input.capacity()) input.put(i, 0f)
         }
@@ -117,7 +125,10 @@ class Classifier(context: Context) : AutoCloseable {
 
     companion object {
         /** Bump whenever a model, a threshold or the way the screen is cut changes. */
-        const val VERSION = "android-1.1.0"
+        const val VERSION = "android-1.2.0"
+
+        /** What one small picture in a gallery has to reach by itself. */
+        const val SURE = 0.9
         private const val SIDE = 224
         private val SHAPE = longArrayOf(1, 224, 224, 3)
 

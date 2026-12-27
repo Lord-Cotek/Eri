@@ -44,6 +44,7 @@ class SentinelService : Service() {
     private val again = Again()
     private var seenUntil = 0L
     private var saidUntil = 0L
+    private var triedAt = 0L
     private var lastTick = 0L
     private var closing = false
 
@@ -152,6 +153,11 @@ class SentinelService : Service() {
         }
         account(now, passed)
         if (now - seenUntil > Judge.CONFIRM_WITHIN) stillGoing()
+        // Android may hold the next try back for minutes, and he is using the phone now.
+        if (now - triedAt >= TRY_AGAIN && (store.finishedGaps().isNotEmpty() || store.queue().isNotEmpty())) {
+            triedAt = now
+            Sync.run(this, checkIn = store.finishedGaps().isNotEmpty())
+        }
         loop.postDelayed({ tick() }, STEP)
     }
 
@@ -262,7 +268,8 @@ class SentinelService : Service() {
     private val online = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             val late = System.currentTimeMillis() - store.lastCheckIn > 15 * 60_000L
-            if (store.paired && (late || store.queue().isNotEmpty())) Sync.run(this@SentinelService, checkIn = late)
+            val gap = store.finishedGaps().isNotEmpty() || store.openGaps().any { it.told }
+            if (store.paired && (late || gap || store.queue().isNotEmpty())) Sync.run(this@SentinelService, checkIn = late || gap)
         }
     }
 
@@ -285,6 +292,7 @@ class SentinelService : Service() {
         private const val EVERY = 4_000L
         /** Under the sixty an hour that the server takes. */
         private const val SAY_IT_WENT_ON = 90_000L
+        private const val TRY_AGAIN = 60_000L
         private const val MOST_PASSED = 60_000L
 
         /** Whether it can see the screen right now. Read by the first screen. */

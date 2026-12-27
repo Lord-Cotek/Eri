@@ -176,6 +176,6 @@ private fun regions(files: List<String>) {
     for (file in files) {
         val raw = java.io.File(file).readBytes()
         val pixels = IntArray(raw.size / 3) { (raw[it * 3].toInt() and 255 shl 16) or (raw[it * 3 + 1].toInt() and 255 shl 8) or (raw[it * 3 + 2].toInt() and 255) }
-        println(Regions.find(pixels, 448, pixels.size / 448).joinToString(" ") { "${it.y},${it.x},${it.height},${it.width}" })
+        println((Regions.find(pixels, 448, pixels.size / 448) + Regions.tiles(pixels, 448, pixels.size / 448)).joinToString(" ") { "${it.y},${it.x},${it.height},${it.width}" })
     }
 }

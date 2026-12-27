@@ -646,6 +646,8 @@ pixels wide. What it changed, and the rule behind each:
 
 ### 43. It looks at the screen, through Android's own capture
 
+*Reversed by § 50, after one evening on a real phone.*
+
 Reading the screen through an accessibility service would survive a lock and a
 restart. It is also what spyware does, Play forbids it for this, and it can read
 words. Screen capture asks him in plain words, shows its own mark, and gives
@@ -653,6 +655,8 @@ pixels only. The price is that Android takes it back, on newer versions at every
 lock, and he has to allow it again. We chose the price.
 
 ### 44. A phone that cannot look says so
+
+*The six hours are replaced by § 51 for app 0.3.0 and newer.*
 
 Because of § 43, a phone can check in all week and have seen nothing. The
 heartbeat carries `watching`, and after six hours the ally is told, in words that
@@ -720,6 +724,76 @@ said that nothing had been sent. The form now goes. The page says that the time
 ran out, that his ally is being told, then that he has been, and that what he
 wrote was not sent. The countdown follows the server's clock, not his phone's.
 
+## Allowed once, and never quietly off — December 2026
+
+### 50. It looks through the accessibility permission, and § 43 is reversed
+
+Screen capture was chosen because it asks in plain words, shows its own mark and
+Play allows it. One evening on a real phone showed what it costs. Android ended it
+at every lock, hid the words of his notifications while it ran, and showed a
+recording mark all day. And it left the easy way out open: a man could leave it off
+after a lock, do what he liked, and allow it again. In his words, "a sinner would
+leave it off and relax in sin and turn it on when done".
+
+With the accessibility permission he allows it once. It stays through locks and
+restarts, takes one picture at a time, covers nothing and shows no recording mark.
+So being off is something he does, not something Android did, and it can be told.
+
+What § 43 said against it is still true, and this is how each part is met:
+
+- **It is what spyware uses.** So it is never hidden, it says what it is for before
+  Android's page is opened, and he has to agree there. That is also what Play asks.
+- **It can read words, follow typing and press buttons.** `res/xml/look.xml` asks
+  Android for pictures and for nothing else: no window content, no events, no
+  gestures, no keys. Android then refuses the rest, whatever the code says.
+  `scripts/privacy-check.sh` fails if a line is added there, or if the code names
+  any of those things.
+- **Play may refuse it.** It reviews every use by an app that is not an aid for
+  disabled people, and wants a declaration and a video. That risk is open. The app is
+  installed by hand for now, and then Android 13 and newer want one more step from
+  him, "Allow restricted settings".
+- **Some bank apps will not open while any app has the permission.** He is told
+  before he agrees, and so is his ally when it is off.
+
+Android 11 or newer, because older ones cannot take the picture this way.
+
+### 51. A gap is counted in use, and told at once
+
+§ 44 waited six hours, because Android itself was the usual cause. It no longer is.
+The phone keeps account (`Gaps.kt`): seconds in use, unlocked, that it did not see.
+A night, a locked phone, a restart and a phone that is switched off add nothing, so
+none of them can accuse him.
+
+| What happened | Said after | What the ally reads |
+|---|---|---|
+| Switched off in the settings | half a minute of use | off since when, then how long and how much of it in use |
+| The app was stopped in the settings | when he next opens it | from when to when. It cannot say whether the phone was in use |
+| On, but Android gives no picture | three minutes of use | most likely a fault, not his doing |
+| The app on the screen hides itself | ten minutes in one sitting | how long, and that bank apps do it too |
+
+He is told first, by a notification, the moment it is off. The ally is told when it
+begins and again when it is over. Without a connection the phone keeps the account
+and sends it later, and the message says that it is late.
+
+What it cannot say: a stopped app says nothing until it is opened, and a removed one
+never does. Then only § 5's silence speaks, after six hours. A second phone, and a
+phone started in safe mode, are the same.
+
+### 52. One event while it goes on, a new one after his answer
+
+An event used to cover everything until its window ran out, so a man who told his
+ally at once could go on for the rest of it with nothing noted. Now:
+
+- **He goes on:** still one question, and the event is sent again with `lastSeenAt`.
+  The ally reads how long it went on.
+- **Two minutes without any of it:** the next is a new event.
+- **He has answered, or his window has run out:** the next is a new event.
+
+Two mercies. The picture that is still on the page when he comes back from answering
+is not a new event until he has stayed two minutes more. And a picture that he called
+a false positive is not flagged again. Both compare the screen as 16 by 32 greys, in
+memory (`Again.kt`).
+
 ---
 
 ## Things left open on purpose
@@ -754,7 +828,7 @@ npm run start --workspace @eri/web        # in one shell
 npm run acceptance                        # in another
 ```
 
-Last run: **84 passed, 0 failed** on 27 December 2026, against a database built by
+Last run: **104 passed, 0 failed** on 27 December 2026, against a database built by
 `prisma migrate deploy` from empty.
 
 | # | Criterion | Result |

@@ -15,15 +15,15 @@ export function gapLine(gap: GapLine, label: string, zone: string): string {
   switch (gap.reason) {
     case "OFF":
       return gap.endedAt
-        ? `Switched off on ${label} ${span}. The phone was in use for ${used} of that.`
-        : `Switched off on ${label} ${span}. The phone has been in use for ${used} of that.`;
+        ? `Ẹ̀rí was switched off on ${label} ${span}. The phone was in use for ${used} of that.`
+        : `Ẹ̀rí has been switched off on ${label} ${span}. The phone has been in use for ${used} of that.`;
     case "STOPPED":
       return gap.endedAt
-        ? `Stopped in the settings of ${label} ${span}. It cannot say whether the phone was in use.`
-        : `Stopped in the settings of ${label} ${span}. It has been opened since, and cannot see yet.`;
+        ? `Ẹ̀rí was stopped in the settings of ${label} ${span}. It cannot say whether the phone was in use.`
+        : `Ẹ̀rí has been stopped in the settings of ${label} ${span}. It has been opened since, and cannot see yet.`;
     case "BLOCKED":
       return `${label} gave it nothing to look at ${span}, with the phone in use for ${used} of that. Most likely a fault, and not his doing.`;
     case "HIDDEN":
-      return `${used} on screens that hide themselves on ${label}, ${span}. A private browser tab does that, and so do bank apps, passwords and some films.`;
+      return `${label} was used for ${used} on screens that hide themselves, ${gap.endedAt ? `on ${from}` : span}. A private browser tab does that, and so do bank apps, passwords and some films.`;
   }
 }
