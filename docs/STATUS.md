@@ -38,9 +38,9 @@ Checked against the code on 27 December 2026. This is the short account;
 pairs, checks in, looks at the screen, asks him first, and says when it cannot
 look. Its README says how it was tested and what only a real phone can show.
 
-- **The server side is on the same branch and not live.** One additive migration,
-  `20261227120000_android_watching`. The app works against the live site without
-  it, except that the site cannot tell "checking in, cannot see" from a good week.
+- **The server side** went live with it on 27 December 2026: one additive
+  migration, `20261227120000_android_watching`, so the site can tell "checking
+  in, cannot see" from a good week.
 - **Not done:** Google Play, in-app account deletion, a longer trial on a phone
   he really uses, and any measurement of what it misses.
 
