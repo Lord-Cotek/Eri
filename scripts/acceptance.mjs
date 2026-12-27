@@ -447,7 +447,10 @@ async function main() {
   // describe — digests are only written for weeks that have finished.
   // Squarely inside the week the sweep will write a digest for — Thursday of
   // last week, at 01:00, so the rhythm has a late hour in it to describe.
-  const thisWeekStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
+  // The site counts weeks where he is, so today is asked for there too: for four
+  // hours every Monday it is still Sunday in UTC.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE }).format(new Date());
+  const thisWeekStart = new Date(`${today}T00:00:00Z`);
   thisWeekStart.setUTCDate(thisWeekStart.getUTCDate() - ((thisWeekStart.getUTCDay() + 6) % 7));
   const lastWeek = new Date(thisWeekStart.getTime() - 7 * 86_400_000 + 3 * 86_400_000 + 3_600_000);
 
