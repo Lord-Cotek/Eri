@@ -1,0 +1,151 @@
+package app.cotek.eri
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+
+/** Everything this app says outside its own screens. Written once, here. */
+object Notices {
+    const val RUNNING = 1
+    private const val ASK = 2
+    private const val STOPPED = 3
+    private const val WINDOW = 100
+
+    private const val CHANNEL_RUNNING = "running"
+    private const val CHANNEL_ASK = "ask"
+    private const val CHANNEL_WINDOW = "window"
+
+    enum class Why { LOCKED, STOPPED, RESTARTED }
+
+    fun channels(context: Context) {
+        manager(context).createNotificationChannels(
+            listOf(
+                NotificationChannel(CHANNEL_RUNNING, "Ẹ̀rí is running", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Always shown while Ẹ̀rí is on this phone."
+                    setShowBadge(false)
+                },
+                NotificationChannel(CHANNEL_ASK, "Asking to look again", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "When Android has stopped Ẹ̀rí from seeing the screen."
+                },
+                NotificationChannel(CHANNEL_WINDOW, "Something was flagged", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Tells you first, so that you can tell him yourself."
+                },
+            ),
+        )
+    }
+
+    fun running(context: Context, capturing: Boolean): Notification =
+        builder(context, CHANNEL_RUNNING)
+            .setContentTitle("Ẹ̀rí is running. You installed this.")
+            .setContentText(if (capturing) "It can see the screen." else "It cannot see the screen. Tap to allow it.")
+            .setContentIntent(if (capturing) open(context) else ask(context))
+            .setOngoing(true)
+            .setShowWhen(false)
+            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
+            .build()
+
+    fun askToLook(context: Context, why: Why) {
+        val reason = when (why) {
+            Why.LOCKED -> "Android stopped it when the phone locked."
+            Why.STOPPED -> "It was stopped."
+            Why.RESTARTED -> "Android asks again after a restart or an update."
+        }
+        manager(context).notify(
+            ASK,
+            builder(context, CHANNEL_ASK)
+                .setContentTitle("Let Ẹ̀rí look again")
+                .setContentText("$reason Until you allow it, it sees nothing.")
+                .setStyle(Notification.BigTextStyle().bigText("$reason Until you allow it, it sees nothing, and it reports that it cannot see."))
+                .setContentIntent(ask(context))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun clearAsk(context: Context) = manager(context).cancel(ASK)
+
+    /** The first word goes to him. Nobody else has been told when this appears. */
+    fun window(context: Context, key: String, alert: Boolean) {
+        val window = Store(context).windows().firstOrNull { it.getString("key") == key } ?: return
+        val at = Times.clock(context, window.getLong("at"))
+        val expires = window.getLong("expires")
+        val rest = if (expires == 0L) {
+            "Nothing has been sent to him. Your window starts when this phone is online."
+        } else {
+            "Nothing has been sent to him. You have until ${Times.clock(context, expires)}."
+        }
+        val public = builder(context, CHANNEL_WINDOW).setContentTitle("Ẹ̀rí").setContentText("Something is waiting for you.").build()
+        val note = builder(context, CHANNEL_WINDOW)
+            .setContentTitle("Do you want to tell him yourself?")
+            .setContentText("Something was flagged at $at.")
+            .setStyle(Notification.BigTextStyle().bigText("Something was flagged at $at. $rest"))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .setOnlyAlertOnce(!alert)
+            .setAutoCancel(true)
+            .setContentIntent(activity(context, 10, Intent(context, PromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+            .addAction(Notification.Action.Builder(null, "Tell him yourself", activity(context, 11, Links.window(window, contest = false))).build())
+            .addAction(Notification.Action.Builder(null, "A false positive", activity(context, 12, Links.window(window, contest = true))).build())
+        manager(context).notify(key, WINDOW, note.build())
+    }
+
+    fun clearWindow(context: Context, key: String) = manager(context).cancel(key, WINDOW)
+
+    fun stopped(context: Context, why: Store.Status) {
+        manager(context).cancelAll()
+        val (title, text) = Copy.ended(why)
+        manager(context).notify(
+            STOPPED,
+            builder(context, CHANNEL_ASK).setContentTitle(title).setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open(context)).setAutoCancel(true).build(),
+        )
+    }
+
+    private fun builder(context: Context, channel: String): Notification.Builder {
+        channels(context)
+        return Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notice)
+            // Kept apart. Bundled by Android, a tap would open the app and not the thing tapped.
+            .setGroup(channel)
+            .setColor(context.getColor(R.color.steel))
+    }
+
+    private fun open(context: Context) = activity(context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private fun ask(context: Context) = activity(context, 2, Intent(context, ConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private fun activity(context: Context, code: Int, intent: Intent): PendingIntent =
+        PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+}
+
+/** Pages on the web app. Answering happens there, where the ally is told. */
+object Links {
+    fun devices(): Intent = web("/devices")
+    fun home(): Intent = web("/subject")
+    fun terms(): Intent = web("/terms")
+    fun privacy(): Intent = web("/privacy")
+
+    fun window(window: org.json.JSONObject, contest: Boolean): Intent {
+        val id = window.optString("id")
+        return web(if (contest && id.isNotEmpty()) "/subject?contest=${Uri.encode(id)}" else "/subject")
+    }
+
+    private fun web(path: String) = Intent(Intent.ACTION_VIEW, Uri.parse(Config.BASE + path)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun open(from: Activity, intent: Intent) {
+        try {
+            from.startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(from, "No browser on this phone. Go to ${Config.BASE.removePrefix("https://")}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+}

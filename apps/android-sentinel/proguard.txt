@@ -1,0 +1,12 @@
+# Shrinks, and lowers to Java 7 bytecode: that is what makes it turn the lambdas in
+# Kotlin's own library into classes, which the dex step can read.
+# Names are kept, so a stack trace on his phone can be read without a map.
+-target 7
+-dontobfuscate
+-dontoptimize
+-dontnote
+-dontwarn
+-ignorewarnings
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+-keep class app.cotek.eri.** { *; }
+-keep class ai.onnxruntime.** { *; }

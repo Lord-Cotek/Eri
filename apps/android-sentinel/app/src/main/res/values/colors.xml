@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- docs/BRAND.md. Colour carries state and nothing else. -->
+<resources>
+    <color name="bg">#0B0E14</color>
+    <color name="surface">#141926</color>
+    <color name="border">#242B3B</color>
+    <color name="ink">#E8EBF2</color>
+    <color name="muted">#8892A6</color>
+    <color name="steel">#93AECB</color>
+    <color name="alert">#C4574F</color>
+    <color name="ripple">#3393AECB</color>
+</resources>

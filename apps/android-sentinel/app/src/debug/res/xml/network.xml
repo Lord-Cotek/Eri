@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test builds only: the test server is on the same machine, without TLS. -->
+<network-security-config><base-config cleartextTrafficPermitted="true" /></network-security-config>
