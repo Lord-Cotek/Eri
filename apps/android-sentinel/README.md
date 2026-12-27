@@ -92,6 +92,8 @@ place of anything explicit.
 - A lock on Android 16: capture ends, the app asks on unlock, and one tap allows it
 - Saying no: the site knows after three minutes of use, and the ally after six hours
 - A screen that hides itself, large text, the phone on its side, a clock wrong by hours
+- Asleep on Android 16, in its deepest idle: it checked in by itself, twice in a row, each
+  time inside sixteen minutes
 - The covenant ended, the phone retired, a key the server does not know
 - A late hour, a long idle and rapid switching. The charger signal in `tests/` only
 
