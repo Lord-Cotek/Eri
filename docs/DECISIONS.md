@@ -664,7 +664,7 @@ at the time is not reported.
 
 One small public model raised about ten times the false alarms of the two
 together. A man who is wrongly flagged in front of his ally stops trusting it, so
-the app would rather miss than accuse: the average of both must reach 0.6, twice
+the app would rather miss than accuse: the average of both must reach 0.7, twice
 within twelve seconds. What it misses has not been measured, because that would
 take explicit pictures. The figures are in `apps/android-sentinel/README.md`.
 

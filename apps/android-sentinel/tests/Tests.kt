@@ -31,12 +31,12 @@ fun main(args: Array<String>) {
         check("the same sitting is one event", it.see(t + 4_000, 0.99, grace) == Judge.Verdict.NOTHING)
     }
     Judge().let {
-        it.see(t, 0.7, grace)
-        check("two looks far apart are not one event", it.see(t + 13_000, 0.7, grace) == Judge.Verdict.LOOK_AGAIN)
+        it.see(t, 0.75, grace)
+        check("two looks far apart are not one event", it.see(t + 13_000, 0.75, grace) == Judge.Verdict.LOOK_AGAIN)
     }
     Judge().let {
-        check("below the line is nothing", it.see(t, 0.59, grace) == Judge.Verdict.NOTHING)
-        check("and does not count as the first of two", it.see(t + 2_000, 0.6, grace) == Judge.Verdict.LOOK_AGAIN)
+        check("below the line is nothing", it.see(t, 0.69, grace) == Judge.Verdict.NOTHING)
+        check("and does not count as the first of two", it.see(t + 2_000, 0.7, grace) == Judge.Verdict.LOOK_AGAIN)
     }
     Judge().let { judge ->
         val flags = (0L until 45 * MIN step 9_000L).count { judge.see(t + it, 0.9, grace) == Judge.Verdict.FLAG }

@@ -70,7 +70,7 @@ class PromptActivity : Activity() {
             page.button("Close", primary = false, top = 28) { finish() }
         }
         windows.forEachIndexed { i, window -> if (i == 0) question(page, window) else page.card(top = 32) { question(this, window) } }
-        page.show()
+        page.show(keepPlace = true)
         drawn = standing()
     }
 

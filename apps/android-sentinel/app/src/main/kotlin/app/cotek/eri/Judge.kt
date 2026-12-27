@@ -28,7 +28,7 @@ class Judge(private var lastFlagAt: Long = 0L) {
     }
 
     companion object {
-        const val THRESHOLD = 0.6
+        const val THRESHOLD = 0.7
         const val CONFIRM_WITHIN = 12_000L
         const val SITTING_GAP = 10 * 60_000L
     }

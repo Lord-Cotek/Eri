@@ -33,11 +33,51 @@ invariant can actually be broken.
 
 `Envelope.kt` is the only place a request is built. `npm run check:privacy` reads it.
 
+## What it asks for
+
+| Permission | Why |
+|---|---|
+| Notifications | so he hears first, and can see that it is running |
+| Screen capture, asked by Android each time | to look at all |
+| Running in the background | so a sleeping phone is not reported as a quiet one |
+| Usage access, optional | to look sooner after he changes apps, and notice restless switching |
+| Network, wake lock, start after a restart, foreground service | to check in and to stay visible while it runs |
+| Ask to remove an app | the "Remove Ẹ̀rí from this phone" link once it has stopped |
+
+It asks for no accessibility service, no storage, no contacts, no location, no camera
+and no microphone.
+
 ## What it cannot see
 
 Windows that apps forbid others to see, such as a browser's private mode: Android hands
 over black, and the app counts that as not being able to look. Text. Anything on the
 screen for less than a few seconds. Photos in his files, unless he opens them.
+
+## How often it is wrong
+
+**False alarms, measured here** on ordinary pictures from COCO, ImageNet samples, an
+anatomy textbook and a clothing set, with the models and the arithmetic the app uses:
+
+| What was on the screen | Flagged | Of | Rate |
+|---|---|---|---|
+| A scrolling page, two pictures on it | 1 | 4,311 | 0.02% |
+| A photo of people opened in a viewer | 1 | 2,693 | 0.04% |
+| A photo of people zoomed to fill the whole screen | 14 | 2,693 | 0.5% |
+| Of these, people with a surfboard, mostly at the beach, both ways | 0 | 284 | 0% |
+| The same pictures by themselves, 8,620 of them | 6 | 8,620 | 0.07% |
+
+Close-ups of people that fill the screen are where it is weakest. The line was 0.6 at
+first and gave 23 of those; it was moved to 0.7. The first model on its own, at the same
+line, flagged about 89 of the 8,620.
+
+**Misses, not measured.** That would take explicit pictures, and none were downloaded,
+opened or made. What the makers say about their own models: nsfwjs gives about 93%
+accuracy for this one; Yahoo publishes no figure for open_nsfw and says it does not
+guarantee its accuracy. Asking two models to agree lowers false alarms and must also
+raise misses, by how much nobody has measured.
+
+**Not covered:** paintings and sculpture, drawings and games beyond a handful, and any
+picture of how it does over weeks of one man's real use.
 
 ## Building
 

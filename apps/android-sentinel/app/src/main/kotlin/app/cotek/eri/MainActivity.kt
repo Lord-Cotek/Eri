@@ -112,6 +112,8 @@ class MainActivity : Activity() {
         draw()
     }
 
+    private var last: Screen? = null
+
     private fun draw() {
         val page = Page(this)
         when (screen) {
@@ -122,7 +124,8 @@ class MainActivity : Activity() {
             Screen.ABOUT -> about(page)
             Screen.ENDED -> ended(page)
         }
-        page.show()
+        page.show(keepPlace = last == screen)
+        last = screen
         drawn = standing()
         watchBack()
     }

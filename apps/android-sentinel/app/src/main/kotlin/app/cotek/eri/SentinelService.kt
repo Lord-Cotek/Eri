@@ -178,6 +178,7 @@ class SentinelService : Service() {
         } catch (_: RuntimeException) {
             Watcher.Sight.NOTHING
         }
+        Hooks.looked(sight, eyes.score, System.currentTimeMillis() - now)
         if (sight != Watcher.Sight.SEEN) {
             blind(now)
             return

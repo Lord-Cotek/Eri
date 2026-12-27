@@ -128,7 +128,9 @@ class Page(private val activity: Activity) {
     fun field(view: View, top: Int = 14) = add(view, top)
 
     /** Puts the page on screen, clear of the clock, the buttons and the keyboard. */
-    fun show(): ScrollView {
+    /** `keepPlace` when the same page is drawn again under his finger, and not a new one. */
+    fun show(keepPlace: Boolean = false): ScrollView {
+        val place = if (keepPlace) shown(activity)?.scrollY ?: 0 else 0
         val scroll = ScrollView(activity).apply { isFillViewport = true }
         column.setPadding(dp(24), dp(28), dp(24), dp(32))
         val holder = FrameLayout(activity)
@@ -147,6 +149,10 @@ class Page(private val activity: Activity) {
         }
         activity.setContentView(scroll)
         scroll.requestApplyInsets()
+        if (place > 0) scroll.post { scroll.scrollTo(0, place) }
         return scroll
     }
+
+    private fun shown(activity: Activity): ScrollView? =
+        (activity.findViewById<android.view.ViewGroup>(android.R.id.content))?.getChildAt(0) as? ScrollView
 }

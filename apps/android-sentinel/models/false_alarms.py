@@ -17,7 +17,7 @@ def score(im):
   for p in range(3):
     q=run*p//2;s=a[:,q:q+side] if w>h else a[q:q+side]
     x=shrink(s)[None];k=sorter.run(None,{'input':x})[0][0];f=float(k[1]+k[3])
-    t=f/2 if f<.2 else (f+float(checker.run(None,{'input':x})[0][0][1]))/2
+    t=f/2 if f<.4 else (f+float(checker.run(None,{'input':x})[0][0][1]))/2
     worst=max(worst,t)
   return round(worst,4)
 def feed(ims,r):  # a scrolling page: bar, words, pictures at full width
@@ -50,4 +50,4 @@ if __name__=='__main__':
     if k in kinds: J+=[(k,[f],0) for f in fs]
   J=J[part::parts]
   with ThreadPoolExecutor(1) as ex: R=[r for r in ex.map(job,J) if r]
-  json.dump(R,open(out,'w'));h=[r for r in R if r[2]>=.6];print(lst.split('/')[-1],kinds,len(R),'flagged',len(h),h[:9])
+  json.dump(R,open(out,'w'));h=[r for r in R if r[2]>=.7];print(lst.split('/')[-1],kinds,len(R),'flagged',len(h),h[:9])
