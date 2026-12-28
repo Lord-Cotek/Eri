@@ -182,3 +182,21 @@ again. Raise `VERSION_CODE` in `build.sh` each time.
 `app/src/debug/.../Hooks.kt` lets a test run the whole path without anything explicit:
 a screen that is mostly one odd magenta counts as a hit. The release is compiled
 without it.
+
+## Google Play
+
+`./build.sh release` also writes `eri-<version>-play.aab`, the same app as a bundle to
+upload (`bundle.py`). Play signs what phones get. With Google's own key, which is its
+default, a phone that has the version installed by hand has to remove it and pair again,
+because Android refuses an update signed with another key.
+
+What Google's rules say, read on 28 December 2026:
+
+- An app with an accessibility service that is not an aid for disabled people needs a
+  declaration, a video of the consent screen, and consent inside the app.
+- Apps that report on a person are allowed for parents and for employers. The policy
+  says not for another adult, even with their consent. This app says `isMonitoringTool`
+  is `other`, which their reviewers judge. Covenant Eyes' app does the same kind of thing
+  for adults and is on Play.
+- Before a public release, the consent screen should also say what the ally is sent when
+  something is flagged. Today that is said one screen earlier.

@@ -2,14 +2,15 @@
 #
 # Builds Ẹ̀rí for Android without Android Studio.
 #
-#   ./build.sh release          the version he installs, signed with the lasting key
+#   ./build.sh release          the version he installs, signed with the lasting key, and
+#                               the same one as a bundle to upload to Google Play
 #   ./build.sh debug            for tests: another server, and a way to pretend (Hooks.kt)
 #   ./build.sh candidate        release code and no hooks, pointed at a test server
 #
 # Why not Gradle: Google's own download site could not be reached from the
 # machine this was written on. Everything here comes from Ubuntu's packages
 # (aapt, zipalign, apksigner, dalvik-exchange) and Maven Central, pinned below.
-# For Google Play, which wants a bundle, open the same sources in Android Studio.
+# bundle.py packs the bundle that Google Play wants.
 #
 # Release needs ERI_KEYSTORE (PKCS12) and ERI_KEYSTORE_PASSWORD_FILE. Neither
 # belongs in this repository.
@@ -103,5 +104,16 @@ fi
 APK=$OUT/eri-$VERSION_NAME-$VARIANT.apk
 quiet apksigner sign --ks "$KEY" --ks-type PKCS12 --ks-pass "file:$PASS" --min-sdk-version $MIN --out "$APK" "$OUT/aligned.apk"
 quiet apksigner verify --min-sdk-version $MIN "$APK"
-rm -rf "$OUT"/{ort,pack,base.apk,aligned.apk,res.zip,debug-res.zip}
+if [ "$VARIANT" = release ]; then
+  # The same app for Google Play, which signs it itself. Ours is only the upload signature.
+  AAB=$OUT/eri-$VERSION_NAME-play.aab
+  aapt2 link --proto-format -o "$OUT/proto.apk" -I "$RES" --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets \
+    --min-sdk-version $MIN --target-sdk-version $TARGET --version-code $VERSION_CODE --version-name $VERSION_NAME \
+    --auto-add-overlay --no-version-vectors "$OUT/res.zip"
+  python3 bundle.py "$OUT/proto.apk" "$OUT/dex/classes.dex" "$OUT/pack/lib" "$AAB"
+  quiet jarsigner -keystore "$KEY" -storetype PKCS12 -storepass:file "$PASS" -sigalg SHA256withRSA -digestalg SHA-256 "$AAB" eri >/dev/null
+  quiet jarsigner -verify "$AAB" >/dev/null
+  ls -la "$AAB"
+fi
+rm -rf "$OUT"/{ort,pack,proto.apk,base.apk,aligned.apk,res.zip,debug-res.zip}
 ls -la "$APK"
