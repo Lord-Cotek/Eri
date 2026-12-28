@@ -26,7 +26,7 @@ Checked against the code on 27 December 2026. This is the short account;
   submitted.
 - **Legal review** of the covenant terms and the privacy policy, and the
   registered company name in the policy.
-- **The terms version 2026-12-29** adds the accessibility permission and what the
+- **The terms version 2026-12-28.2** adds the accessibility permission and what the
   ally is told about gaps. A covenant signed before it stays on the wording it was
   signed on, so the two men in it should read the new one, or end it and sign
   again. An iPhone app that blocks would need another revision.

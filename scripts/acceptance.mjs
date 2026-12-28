@@ -138,7 +138,7 @@ async function main() {
   covenant = await prisma.covenant.findUnique({ where: { id: covenant.id } });
   check("ally signed", Boolean(covenant.allySignedAt));
   check("covenant is ACTIVE", covenant.status === "ACTIVE");
-  check("both signed the same terms version", covenant.termsVersion === "2026-12-29");
+  check("both signed the same terms version", covenant.termsVersion === "2026-12-28.2");
 
   /* ── Register a device through the real protocol ────────────────── */
   heading("Device registration (pairing code → eri-sim register)");

@@ -15,7 +15,7 @@ import { join } from "node:path";
  * The version of `content/privacy-policy.md` currently published. Bump it
  * whenever the wording changes — the stores and the policy itself both cite it.
  */
-export const PRIVACY_VERSION = "2026-12-29";
+export const PRIVACY_VERSION = "2026-12-28.2";
 
 /** Where a man writes about his data. The policy names the same address. */
 export const SUPPORT_EMAIL = "support@cotek.live";

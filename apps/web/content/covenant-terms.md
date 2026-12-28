@@ -9,7 +9,7 @@
      never applied retroactively.
 -->
 
-**Version 2026-12-29**
+**Version 2026-12-28.2**
 
 # The covenant
 
